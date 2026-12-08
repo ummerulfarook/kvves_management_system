@@ -161,7 +161,7 @@ const PeriodReport = () => {
       if ((parseFloat(data.dues_collected || 0) || 0) > 0) {
         extraIncomeRows += `
           <tr>
-            <td style="text-align: center;">7</td>
+            <td style="text-align: center;">8</td>
             <td>Standard Dues Collected</td>
             <td style="text-align: right;">${(parseFloat(data.dues_collected || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
             <td style="text-align: right; color: #888;">—</td>
@@ -273,6 +273,12 @@ const PeriodReport = () => {
                   <td style="text-align: right;">${(parseFloat(data.other_incomes || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
                   <td style="text-align: right; color: #888;">—</td>
                 </tr>
+                <tr>
+                  <td style="text-align: center;">7</td>
+                  <td>Other Income / Old Repayments (${data.direct_other_incomes_count || 0} entries)</td>
+                  <td style="text-align: right;">${(parseFloat(data.direct_other_incomes || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                  <td style="text-align: right; color: #888;">—</td>
+                </tr>
                 <tr class="total-row">
                   <td style="text-align: center;">—</td>
                   <td>TOTAL RECEIPTS &amp; INCOME (ആകെ വരവ്)</td>
@@ -375,6 +381,10 @@ const PeriodReport = () => {
               <div class="summary-card">
                 <div class="label">Other Profits</div>
                 <div class="value">₹${(parseFloat(data.other_incomes || 0) || 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</div>
+              </div>
+              <div class="summary-card">
+                <div class="label">Other Income / Old Repayments</div>
+                <div class="value">₹${(parseFloat(data.direct_other_incomes || 0) || 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</div>
               </div>
               <div class="summary-card">
                 <div class="label">Total Expenses</div>
@@ -523,6 +533,36 @@ const PeriodReport = () => {
         `)
       }
 
+      if (data.direct_other_incomes_list && data.direct_other_incomes_list.length > 0) {
+        printWindow.document.write(`
+          <h2>7a. Other Income / Old Repayments (${data.direct_other_incomes_list.length})</h2>
+          <table>
+            <thead>
+              <tr><th>#</th><th>Payer Name</th><th>Type</th><th>Description</th><th>Mode</th><th>Receipt No</th><th style="text-align: right;">Amount (₹)</th><th>Date</th></tr>
+            </thead>
+            <tbody>
+              ${data.direct_other_incomes_list.map((oi, idx) => `
+                <tr>
+                  <td style="text-align: center;">${idx + 1}</td>
+                  <td>${oi.payer_name || '—'}${oi.payer_type === 'member' && oi.member_no ? ` (${oi.member_no})` : ''}</td>
+                  <td>${oi.payer_type === 'member' ? 'Member' : 'Non-Member'}</td>
+                  <td>${oi.description || '—'}</td>
+                  <td style="text-transform: capitalize;">${(oi.payment_mode || 'cash').replace(/_/g, ' ')}</td>
+                  <td>${oi.receipt_no || '—'}</td>
+                  <td style="text-align: right;">${(parseFloat(oi.amount || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                  <td>${oi.date}</td>
+                </tr>
+              `).join('')}
+              <tr style="background-color: #f8fafc; font-weight: bold;">
+                <td colspan="6" style="text-align: right;">Subtotal — Other Income / Old Repayments</td>
+                <td style="text-align: right;">₹${(parseFloat(data.direct_other_incomes || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                <td></td>
+              </tr>
+            </tbody>
+          </table>
+        `)
+      }
+
       if (data.other_incomes_list && data.other_incomes_list.length > 0) {
         printWindow.document.write(`
           <h2>7. Other Profits &amp; Surcharges Collected (${data.other_incomes_list.length})</h2>
@@ -639,6 +679,14 @@ const PeriodReport = () => {
       icon: <DollarOutlined />,
       color: '#10b981',
       bg: '#ecfdf5',
+    },
+    {
+      label: 'Other Income / Old Repayments',
+      value: formatCurrency(data.direct_other_incomes || 0),
+      sub: `${data.direct_other_incomes_count || 0} entries`,
+      icon: <DollarOutlined />,
+      color: '#0d9488',
+      bg: '#f0fdfa',
     },
     {
       label: 'New Members',
@@ -933,6 +981,58 @@ const PeriodReport = () => {
             </Card>
           )}
 
+          {/* Other Income / Old Repayments Table */}
+          {data.direct_other_incomes_list && data.direct_other_incomes_list.length > 0 && (
+            <Card
+              title={
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <Text style={{ fontWeight: 600 }}>Other Income / Old Repayments ({data.direct_other_incomes_list.length})</Text>
+                  <Tag color="cyan" style={{ fontSize: 13, padding: '2px 10px' }}>
+                    Subtotal: {formatCurrency(data.direct_other_incomes || 0)}
+                  </Tag>
+                </div>
+              }
+              style={{ marginBottom: 20, borderColor: '#99f6e4' }}
+            >
+              <Table
+                dataSource={data.direct_other_incomes_list}
+                rowKey="id"
+                size="small"
+                pagination={{ pageSize: 10 }}
+                scroll={{ x: true }}
+                columns={[
+                  {
+                    title: 'Payer Name',
+                    key: 'payer_name',
+                    render: (_, r) => (
+                      <div>
+                        <Text strong>{r.payer_name || '—'}</Text>{' '}
+                        <Tag color={r.payer_type === 'member' ? 'blue' : 'default'} style={{ fontSize: 10 }}>
+                          {r.payer_type === 'member' ? (r.member_no || 'Member') : 'Non-Member'}
+                        </Tag>
+                      </div>
+                    ),
+                  },
+                  { title: 'Payment Type / Description', dataIndex: 'description' },
+                  { title: 'Payment Mode', dataIndex: 'payment_mode', render: (v) => <span style={{ textTransform: 'capitalize' }}>{(v || 'cash').replace(/_/g, ' ')}</span> },
+                  { title: 'Receipt No', dataIndex: 'receipt_no', render: (v) => v || '—' },
+                  { title: 'Amount', dataIndex: 'amount', align: 'right', render: (v) => <span style={{ color: '#0d9488', fontWeight: 600 }}>{formatCurrency(v)}</span> },
+                  { title: 'Date', dataIndex: 'date', render: (v) => formatDate(v) },
+                  { title: 'Remarks', dataIndex: 'remarks', render: (v) => v || '—' },
+                ]}
+                summary={() => (
+                  <Table.Summary.Row style={{ background: '#f0fdfa', fontWeight: 700 }}>
+                    <Table.Summary.Cell index={0} colSpan={4}>Subtotal — Other Income / Old Repayments</Table.Summary.Cell>
+                    <Table.Summary.Cell index={4} align="right">
+                      <span style={{ color: '#0f766e' }}>{formatCurrency(data.direct_other_incomes || 0)}</span>
+                    </Table.Summary.Cell>
+                    <Table.Summary.Cell index={5} colSpan={2} />
+                  </Table.Summary.Row>
+                )}
+              />
+            </Card>
+          )}
+
           {/* Other Profits & Surcharges Table */}
           {data.other_incomes_list && data.other_incomes_list.length > 0 && (
             <Card title={<Text style={{ fontWeight: 600 }}>Other Profits &amp; Surcharges ({data.other_incomes_list.length})</Text>} style={{ marginBottom: 20 }}>
@@ -1165,10 +1265,18 @@ const CooperativeSummaryLedger = ({ data }) => {
                 <td style={{ textAlign: 'right', color: '#94a3b8' }}>—</td>
               </tr>
 
+              {/* Other Income / Old Repayments */}
+              <tr>
+                <td style={{ textAlign: 'center' }}>7</td>
+                <td>Other Income / Old Repayments ({data.direct_other_incomes_count || 0} entries)</td>
+                <td style={{ textAlign: 'right' }}>{(parseFloat(data.direct_other_incomes || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                <td style={{ textAlign: 'right', color: '#94a3b8' }}>—</td>
+              </tr>
+
               {/* Dues Collections */}
               {(parseFloat(data.dues_collected || 0) || 0) > 0 && (
                 <tr>
-                  <td style={{ textAlign: 'center' }}>7</td>
+                  <td style={{ textAlign: 'center' }}>8</td>
                   <td>Standard Dues Collected</td>
                   <td style={{ textAlign: 'right' }}>{(parseFloat(data.dues_collected || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
                   <td style={{ textAlign: 'right', color: '#94a3b8' }}>—</td>

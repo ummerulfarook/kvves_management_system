@@ -520,32 +520,31 @@ class PeriodReportView(APIView):
             category='welfare_payment', entry_type='income', date__gte=start, date__lte=end
         ).count()
 
-        # Loan repayments
-        loan_repayment_de = DailyEntry.objects.filter(
+        # Loan repayments (prefer DailyEntry for exact transaction dates/edits; fallback to legacy LoanRepayments without DailyEntry)
+        daily_loan_qs = DailyEntry.objects.filter(
             category='loan_emi', entry_type='income', date__gte=start, date__lte=end
-        ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        )
+        loan_repayment_de = daily_loan_qs.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        loan_repayment_count_de = daily_loan_qs.count()
 
-        loan_repayment_lr = LoanRepayment.objects.filter(
+        loans_with_entries = list(
+            DailyEntry.objects.filter(category='loan_emi', loan_repayment__isnull=False)
+            .values_list('loan_repayment__loan_id', flat=True)
+            .distinct()
+        )
+        legacy_lr_qs = LoanRepayment.objects.filter(
             is_paid=True
+        ).exclude(
+            loan_id__in=loans_with_entries
         ).filter(
             models.Q(paid_date__gte=start, paid_date__lte=end) |
             models.Q(paid_date__isnull=True, due_date__gte=start, due_date__lte=end)
-        ).aggregate(total=Sum('amount_paid'))['total'] or Decimal('0.00')
+        )
+        legacy_lr_total = legacy_lr_qs.aggregate(total=Sum('amount_paid'))['total'] or Decimal('0.00')
+        legacy_lr_count = legacy_lr_qs.count()
 
-        loan_repayments = max(loan_repayment_de, loan_repayment_lr)
-
-        loan_repayment_count_de = DailyEntry.objects.filter(
-            category='loan_emi', entry_type='income', date__gte=start, date__lte=end
-        ).count()
-
-        loan_repayment_count_lr = LoanRepayment.objects.filter(
-            is_paid=True
-        ).filter(
-            models.Q(paid_date__gte=start, paid_date__lte=end) |
-            models.Q(paid_date__isnull=True, due_date__gte=start, due_date__lte=end)
-        ).count()
-
-        loan_repayment_count = max(loan_repayment_count_de, loan_repayment_count_lr)
+        loan_repayments = loan_repayment_de + legacy_lr_total
+        loan_repayment_count = loan_repayment_count_de + legacy_lr_count
 
         # Dues collected
         dues_collected = Due.objects.filter(
@@ -609,17 +608,30 @@ class PeriodReportView(APIView):
                 'receipt_no': getattr(p, 'receipt_no', '') if p else '',
             })
 
-        # Loan repayments list
-        loan_repayments_list = list(LoanRepayment.objects.filter(
-            is_paid=True
-        ).filter(
-            models.Q(paid_date__gte=start, paid_date__lte=end) |
-            models.Q(paid_date__isnull=True, due_date__gte=start, due_date__lte=end)
-        ).select_related('loan__member').values(
+        # Loan repayments list (from DailyEntry + legacy LoanRepayment fallback)
+        loan_repayments_list = []
+        for de in daily_loan_qs.select_related('member', 'loan_repayment__loan__member'):
+            lr = de.loan_repayment
+            loan_obj = lr.loan if lr else None
+            mem_obj = de.member or (loan_obj.member if loan_obj else None)
+            loan_repayments_list.append({
+                'id': de.id,
+                'loan__member__full_name': mem_obj.full_name if mem_obj else '',
+                'loan__member__member_no': mem_obj.member_no if mem_obj else '',
+                'loan__loan_no': loan_obj.loan_no if loan_obj else '—',
+                'instalment_no': lr.instalment_no if lr else '—',
+                'amount_paid': str(de.amount),
+                'principal_paid': str(de.amount),
+                'interest_paid': '0.00',
+                'paid_date': de.date.isoformat() if hasattr(de.date, 'isoformat') else str(de.date),
+                'payment_mode': de.payment_mode,
+            })
+
+        legacy_lr_list = list(legacy_lr_qs.select_related('loan__member').values(
             'id', 'loan__member__full_name', 'loan__member__member_no', 'loan__loan_no',
             'instalment_no', 'amount_paid', 'principal_paid', 'interest_paid', 'paid_date', 'payment_mode'
         ))
-        for item in loan_repayments_list:
+        for item in legacy_lr_list:
             if not item.get('amount_paid') or item.get('amount_paid') <= 0:
                 try:
                     lr_obj = LoanRepayment.objects.select_related('loan').get(pk=item['id'])
@@ -627,6 +639,7 @@ class PeriodReportView(APIView):
                         item['amount_paid'] = lr_obj.loan.emi_amount
                 except Exception:
                     pass
+        loan_repayments_list.extend(legacy_lr_list)
 
         # Masavari list
         masavari_list = list(MasavariPayment.objects.filter(
@@ -683,6 +696,31 @@ class PeriodReportView(APIView):
             'id', 'category', 'amount', 'date', 'description', 'payment_mode', 'member__full_name', 'member__member_no'
         ))
 
+        # Daily Collection "Other Income / Old Repayments" (separate OtherIncome model, excluding voided)
+        from apps.collections.models import OtherIncome
+        direct_oi_qs = OtherIncome.objects.filter(
+            is_voided=False,
+            date__gte=start,
+            date__lte=end,
+        ).select_related('member').order_by('-date', '-created_at')
+        direct_other_incomes = direct_oi_qs.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        direct_other_incomes_count = direct_oi_qs.count()
+        direct_other_incomes_list = [
+            {
+                'id': oi.id,
+                'date': oi.date.isoformat() if hasattr(oi.date, 'isoformat') else str(oi.date),
+                'payer_type': oi.payer_type,
+                'payer_name': oi.payer_name,
+                'member_no': oi.member.member_no if oi.member else 'Non-Member',
+                'description': oi.description,
+                'amount': str(oi.amount),
+                'payment_mode': oi.payment_mode,
+                'receipt_no': oi.receipt_no or '',
+                'remarks': oi.remarks or '',
+            }
+            for oi in direct_oi_qs
+        ]
+
         # General expenses list
         expenses_list = list(DailyEntry.objects.filter(
             entry_type='expense', date__gte=start, date__lte=end
@@ -691,8 +729,8 @@ class PeriodReportView(APIView):
         ))
         total_expenses = sum(float(x['amount']) for x in expenses_list)
 
-        # Total inflow
-        total_inflow = welfare_collections + loan_repayments + dues_collected + deposits_made + masavari_collected + other_incomes
+        # Total inflow (includes Other Income / Old Repayments)
+        total_inflow = welfare_collections + loan_repayments + dues_collected + deposits_made + masavari_collected + other_incomes + direct_other_incomes
 
         # Welfare collections grouped by welfare scheme for Overall Summary
         welfare_by_group_dict = {}
@@ -770,6 +808,9 @@ class PeriodReportView(APIView):
             'other_incomes': str(other_incomes),
             'other_incomes_count': other_incomes_count,
             'other_incomes_list': other_incomes_list,
+            'direct_other_incomes': str(direct_other_incomes),
+            'direct_other_incomes_count': direct_other_incomes_count,
+            'direct_other_incomes_list': direct_other_incomes_list,
             'welfare_winners_list': welfare_winners_list,
             'expenses_list': expenses_list,
             'expenses_summary_list': expenses_summary_list,

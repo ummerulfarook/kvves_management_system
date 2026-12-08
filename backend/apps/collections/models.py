@@ -105,3 +105,95 @@ class DailyEntry(models.Model):
 
     def __str__(self):
         return f"{self.date} — {self.entry_type} — {self.category} — ₹{self.amount}"
+
+
+class OtherIncome(models.Model):
+    """
+    Separate model for miscellaneous / old welfare / old loan income receipts
+    collected during Daily Collection sessions. Never permanently deleted; can only be voided.
+    """
+    PAYER_TYPES = [
+        ('member', 'Member'),
+        ('non_member', 'Non-Member'),
+    ]
+
+    date = models.DateField()
+    payer_type = models.CharField(max_length=15, choices=PAYER_TYPES, default='member')
+    member = models.ForeignKey(
+        'members.Member',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='other_income_entries',
+    )
+    payer_name = models.CharField(max_length=150)
+    description = models.CharField(max_length=255)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    payment_mode = models.CharField(
+        max_length=20,
+        choices=DailyEntry.PAYMENT_MODES,
+        default='cash',
+    )
+    receipt_no = models.CharField(max_length=50, blank=True, default='')
+    remarks = models.TextField(blank=True, default='')
+
+    # Soft void / cancellation tracking (records are never permanently deleted)
+    is_voided = models.BooleanField(default=False)
+    void_reason = models.TextField(blank=True, default='')
+    voided_at = models.DateTimeField(null=True, blank=True)
+    voided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='voided_other_incomes',
+    )
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_other_incomes',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-date', '-created_at']
+        db_table = 'collections_otherincome'
+
+    def __str__(self):
+        status_tag = ' [VOIDED]' if self.is_voided else ''
+        return f"{self.date} — {self.payer_name} — {self.description} — ₹{self.amount}{status_tag}"
+
+
+class OtherIncomeAuditLog(models.Model):
+    """Audit trail recording edits and void actions on OtherIncome records."""
+    ACTION_CHOICES = [
+        ('edit', 'Edit'),
+        ('void', 'Void'),
+    ]
+
+    other_income = models.ForeignKey(
+        OtherIncome,
+        on_delete=models.CASCADE,
+        related_name='audit_logs',
+    )
+    action = models.CharField(max_length=20, choices=ACTION_CHOICES, default='edit')
+    previous_values = models.JSONField(default=dict)
+    new_values = models.JSONField(default=dict)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-changed_at']
+        db_table = 'collections_otherincomeauditlog'
+
+    def __str__(self):
+        return f"OtherIncome #{self.other_income_id} {self.action} at {self.changed_at}"

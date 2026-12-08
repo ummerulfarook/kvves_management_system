@@ -4,8 +4,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.utils import timezone
 from django.db.models import Sum
-from .models import DailyEntry
-from .serializers import DailyEntrySerializer
+from .models import DailyEntry, OtherIncome, OtherIncomeAuditLog
+from .serializers import DailyEntrySerializer, OtherIncomeSerializer
 from apps.accounts.permissions import IsAdminOrStaffOrReadOnly
 
 
@@ -131,9 +131,12 @@ class DailyEntryListCreateView(generics.ListCreateAPIView):
                     payment.installment_amount = auction.installment_amount
 
                 amount_dec = Decimal(str(amount))
+                receipt_no = data.get('receipt_no', '') or ''
                 payment.amount_paid += amount_dec
                 payment.paid_date = date_str
                 payment.payment_mode = payment_mode
+                if receipt_no:
+                    payment.receipt_no = receipt_no
                 payment.recorded_by = request.user
                 if payment.amount_paid >= payment.installment_amount:
                     payment.is_paid = True
@@ -149,6 +152,7 @@ class DailyEntryListCreateView(generics.ListCreateAPIView):
                     description=data.get('description') or f"Welfare Payment — Month {payment.month_number} for {enrollment.member.full_name if enrollment.member else enrollment.non_member_name} (Ticket #{enrollment.ticket_number})",
                     member=enrollment.member,
                     payment_mode=payment_mode,
+                    receipt_no=receipt_no,
                     recorded_by=request.user,
                     chit_payment=payment,
                 )
@@ -184,32 +188,29 @@ class DailyEntryListCreateView(generics.ListCreateAPIView):
                 except Loan.DoesNotExist:
                     return Response({'error': True, 'message': 'Loan not found for this member.'}, status=400)
 
+                receipt_no = data.get('receipt_no', '') or ''
                 loan.apply_loan_payment(
                     start_instalment_no=int(instalment_no),
                     amount=amount,
                     paid_date=date_str,
                     payment_mode=payment_mode,
+                    receipt_no=receipt_no,
                     recorded_by=request.user
                 )
 
                 repayment = LoanRepayment.objects.filter(loan=loan, instalment_no=int(instalment_no)).first()
-                entry = DailyEntry.objects.filter(loan_repayment=repayment).first() if repayment else None
-                if entry:
-                    if data.get('description'):
-                        entry.description = data.get('description')
-                        entry.save(update_fields=['description'])
-                else:
-                    entry = DailyEntry.objects.create(
-                        date=date_str,
-                        entry_type='income',
-                        category='loan_emi',
-                        amount=amount,
-                        description=data.get('description') or f"Loan EMI Payment — Installment {instalment_no} for {loan.member.full_name} (Loan {loan.loan_no})",
-                        member=loan.member,
-                        payment_mode=payment_mode,
-                        recorded_by=request.user,
-                        loan_repayment=repayment,
-                    )
+                entry = DailyEntry.objects.create(
+                    date=date_str,
+                    entry_type='income',
+                    category='loan_emi',
+                    amount=amount,
+                    description=data.get('description') or f"Loan EMI Payment — Installment {instalment_no} for {loan.member.full_name} (Loan {loan.loan_no})",
+                    member=loan.member,
+                    payment_mode=payment_mode,
+                    receipt_no=receipt_no,
+                    recorded_by=request.user,
+                    loan_repayment=repayment,
+                )
 
                 try:
                     from apps.activities.models import ActivityLog
@@ -392,7 +393,9 @@ class DailySummaryView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        from decimal import Decimal
         qs = DailyEntry.objects.all()
+        oi_qs = OtherIncome.objects.filter(is_voided=False)
 
         # Filter by date, month, year
         date_param = request.query_params.get('date')
@@ -400,12 +403,14 @@ class DailySummaryView(APIView):
             if isinstance(date_param, str) and 'T' in date_param:
                 date_param = date_param.split('T')[0]
             qs = qs.filter(date=date_param)
+            oi_qs = oi_qs.filter(date=date_param)
 
         month_param = request.query_params.get('month')
         if month_param:
             try:
                 parts = month_param.split('-')
                 qs = qs.filter(date__year=int(parts[0]), date__month=int(parts[1]))
+                oi_qs = oi_qs.filter(date__year=int(parts[0]), date__month=int(parts[1]))
             except (ValueError, IndexError):
                 pass
 
@@ -413,25 +418,60 @@ class DailySummaryView(APIView):
         if year_param:
             try:
                 qs = qs.filter(date__year=int(year_param))
+                oi_qs = oi_qs.filter(date__year=int(year_param))
             except ValueError:
                 pass
 
-        income = qs.filter(entry_type='income').aggregate(total=Sum('amount'))['total'] or 0
-        expense = qs.filter(entry_type='expense').aggregate(total=Sum('amount'))['total'] or 0
+        daily_income = qs.filter(entry_type='income').aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        expense = qs.filter(entry_type='expense').aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        other_income_total = oi_qs.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        other_income_count = oi_qs.count()
+
+        welfare_total = qs.filter(entry_type='income', category='welfare_payment').aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        loan_total = qs.filter(entry_type='income', category='loan_emi').aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+
+        income = daily_income + other_income_total
         profit_loss = income - expense
 
-        categories = qs.values('category', 'entry_type').annotate(total=Sum('amount')).order_by('-total')
+        categories_list = [
+            {
+                'category': c['category'],
+                'entry_type': c['entry_type'],
+                'total': Decimal(str(c['total'] or 0))
+            }
+            for c in qs.values('category', 'entry_type').annotate(total=Sum('amount')).order_by('-total')
+        ]
+
+        if other_income_total > Decimal('0.00'):
+            merged = False
+            for c in categories_list:
+                if c['category'] == 'other_income' and c['entry_type'] == 'income':
+                    c['total'] += other_income_total
+                    merged = True
+                    break
+            if not merged:
+                categories_list.append({
+                    'category': 'other_income',
+                    'entry_type': 'income',
+                    'total': other_income_total,
+                })
+
+        categories_list.sort(key=lambda x: x['total'], reverse=True)
 
         return Response({
             'total_income': str(income),
             'total_expense': str(expense),
             'net_profit_loss': str(profit_loss),
+            'welfare_total': str(welfare_total),
+            'loan_total': str(loan_total),
+            'other_income_total': str(other_income_total),
+            'other_income_count': other_income_count,
             'categories': [
                 {
                     'category': c['category'],
                     'entry_type': c['entry_type'],
                     'total': str(c['total'])
-                } for c in categories
+                } for c in categories_list
             ]
         })
 
@@ -446,16 +486,25 @@ class DailyEntryDetailView(generics.RetrieveUpdateDestroyAPIView):
         from django.db import transaction
         from decimal import Decimal
         with transaction.atomic():
+            old_obj = self.get_object()
+            old_amount = old_obj.amount or Decimal('0.00')
+
+            non_entry_paid = Decimal('0.00')
+            if old_obj.loan_repayment:
+                loan_before = old_obj.loan_repayment.loan
+                total_repayments_before = loan_before.repayments.aggregate(total=Sum('amount_paid'))['total'] or Decimal('0.00')
+                total_entries_before = DailyEntry.objects.filter(
+                    loan_repayment__loan=loan_before,
+                    category='loan_emi'
+                ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+                non_entry_paid = max(Decimal('0.00'), total_repayments_before - total_entries_before)
+
             instance = serializer.save()
 
             # 1. Update linked Loan Repayment
             if instance.loan_repayment:
                 repayment = instance.loan_repayment
                 loan = repayment.loan
-                repayment.amount_paid = instance.amount
-                repayment.paid_date = instance.date
-                repayment.payment_mode = instance.payment_mode
-                repayment.save(skip_update=True)
 
                 loan.repayments.all().update(
                     amount_paid=Decimal('0.00'),
@@ -464,10 +513,17 @@ class DailyEntryDetailView(generics.RetrieveUpdateDestroyAPIView):
                     is_paid=False,
                     paid_date=None
                 )
+
+                if non_entry_paid > Decimal('0.00'):
+                    loan.apply_loan_payment(
+                        start_instalment_no=1,
+                        amount=non_entry_paid,
+                    )
+
                 remaining_entries = DailyEntry.objects.filter(
                     loan_repayment__loan=loan,
                     category='loan_emi'
-                ).order_by('date', 'created_at')
+                ).order_by('date', 'created_at', 'id')
 
                 for entry in remaining_entries:
                     first_unpaid = loan.repayments.filter(is_paid=False).order_by('instalment_no').first()
@@ -490,9 +546,16 @@ class DailyEntryDetailView(generics.RetrieveUpdateDestroyAPIView):
             # 2. Update linked Chit Payment
             if instance.chit_payment:
                 payment = instance.chit_payment
-                payment.amount_paid = instance.amount
+                delta = (instance.amount or Decimal('0.00')) - old_amount
+                delta_total = max(Decimal('0.00'), (payment.amount_paid or Decimal('0.00')) + delta)
+                entries_total = DailyEntry.objects.filter(chit_payment=payment).aggregate(
+                    total=Sum('amount')
+                )['total'] or Decimal('0.00')
+                payment.amount_paid = max(delta_total, entries_total)
                 payment.paid_date = instance.date
                 payment.payment_mode = instance.payment_mode
+                if instance.receipt_no:
+                    payment.receipt_no = instance.receipt_no
                 payment.is_paid = (payment.amount_paid >= payment.installment_amount)
                 payment.save()
 
@@ -667,4 +730,198 @@ class DailyEntryDetailView(generics.RetrieveUpdateDestroyAPIView):
 
             # 7. Delete the DailyEntry itself
             instance.delete()
+
+
+def _snapshot_other_income(obj):
+    return {
+        'date': obj.date.isoformat() if hasattr(obj.date, 'isoformat') else str(obj.date),
+        'payer_type': obj.payer_type,
+        'member': obj.member_id,
+        'payer_name': obj.payer_name,
+        'description': obj.description,
+        'amount': str(obj.amount),
+        'payment_mode': obj.payment_mode,
+        'receipt_no': obj.receipt_no or '',
+        'remarks': obj.remarks or '',
+    }
+
+
+class OtherIncomeListCreateView(generics.ListCreateAPIView):
+    """
+    GET /api/collections/other-income/ — list Other Income entries + subtotal (excluding voided).
+    POST /api/collections/other-income/ — create a new Other Income entry.
+    """
+    permission_classes = [IsAuthenticated, IsAdminOrStaffOrReadOnly]
+    serializer_class = OtherIncomeSerializer
+    pagination_class = None
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['payer_name', 'description', 'receipt_no', 'remarks', 'member__full_name', 'member__member_no']
+    ordering_fields = ['date', 'amount', 'created_at']
+
+    def get_queryset(self):
+        qs = OtherIncome.objects.select_related('member', 'created_by', 'voided_by').prefetch_related('audit_logs__changed_by').all()
+
+        date_param = self.request.query_params.get('date')
+        if date_param:
+            if isinstance(date_param, str) and 'T' in date_param:
+                date_param = date_param.split('T')[0]
+            qs = qs.filter(date=date_param)
+
+        month_param = self.request.query_params.get('month')
+        if month_param:
+            try:
+                parts = month_param.split('-')
+                qs = qs.filter(date__year=int(parts[0]), date__month=int(parts[1]))
+            except (ValueError, IndexError):
+                pass
+
+        year_param = self.request.query_params.get('year')
+        if year_param:
+            try:
+                qs = qs.filter(date__year=int(year_param))
+            except ValueError:
+                pass
+
+        payer_type = self.request.query_params.get('payer_type')
+        if payer_type:
+            qs = qs.filter(payer_type=payer_type)
+
+        include_voided = self.request.query_params.get('include_voided', 'true').lower()
+        if include_voided in ('false', '0', 'no'):
+            qs = qs.filter(is_voided=False)
+
+        return qs
+
+    def list(self, request, *args, **kwargs):
+        from decimal import Decimal
+        queryset = self.filter_queryset(self.get_queryset())
+        active_qs = queryset.filter(is_voided=False)
+        subtotal = active_qs.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        serializer = self.get_serializer(queryset, many=True)
+        return Response({
+            'results': serializer.data,
+            'subtotal': str(subtotal),
+            'active_count': active_qs.count(),
+            'voided_count': queryset.filter(is_voided=True).count(),
+        })
+
+    def create(self, request, *args, **kwargs):
+        from apps.accounts.utils import get_local_today
+        data = request.data.copy()
+        date_str = data.get('date')
+        if not date_str:
+            date_str = get_local_today().isoformat()
+        elif isinstance(date_str, str) and 'T' in date_str:
+            date_str = date_str.split('T')[0]
+        data['date'] = date_str
+
+        serializer = self.get_serializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save(created_by=request.user)
+
+        if instance.member:
+            try:
+                from apps.activities.models import ActivityLog
+                ActivityLog.objects.create(
+                    member=instance.member,
+                    activity_type='other',
+                    description=f"Other Income recorded: {instance.description} — ₹{instance.amount}",
+                    amount=instance.amount,
+                    reference_id=str(instance.id),
+                    reference_type='OtherIncome',
+                    performed_by=request.user,
+                )
+            except Exception:
+                pass
+
+        return Response(self.get_serializer(instance).data, status=status.HTTP_201_CREATED)
+
+
+class OtherIncomeDetailView(generics.RetrieveUpdateAPIView):
+    """
+    GET/PUT/PATCH /api/collections/other-income/{id}/
+    Note: Permanent deletion is intentionally disallowed; entries can only be voided.
+    Edits create an OtherIncomeAuditLog record with original vs updated values.
+    """
+    queryset = OtherIncome.objects.select_related('member', 'created_by', 'voided_by').prefetch_related('audit_logs__changed_by').all()
+    serializer_class = OtherIncomeSerializer
+    permission_classes = [IsAuthenticated, IsAdminOrStaffOrReadOnly]
+
+    def update(self, request, *args, **kwargs):
+        from django.db import transaction
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        if instance.is_voided:
+            return Response(
+                {'error': True, 'message': 'Cannot edit a voided Other Income entry.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        data = request.data.copy()
+        if 'date' in data and isinstance(data['date'], str) and 'T' in data['date']:
+            data['date'] = data['date'].split('T')[0]
+
+        prev_snapshot = _snapshot_other_income(instance)
+        serializer = self.get_serializer(instance, data=data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+
+        with transaction.atomic():
+            updated = serializer.save()
+            new_snapshot = _snapshot_other_income(updated)
+
+            prev_changed = {}
+            new_changed = {}
+            for key, old_val in prev_snapshot.items():
+                new_val = new_snapshot.get(key)
+                if str(old_val) != str(new_val):
+                    prev_changed[key] = old_val
+                    new_changed[key] = new_val
+
+            if prev_changed:
+                OtherIncomeAuditLog.objects.create(
+                    other_income=updated,
+                    action='edit',
+                    previous_values=prev_changed,
+                    new_values=new_changed,
+                    changed_by=request.user,
+                )
+
+        updated.refresh_from_db()
+        return Response(self.get_serializer(updated).data)
+
+
+class OtherIncomeVoidView(APIView):
+    """POST /api/collections/other-income/{id}/void/ — void an Other Income entry with reason (never deleted)."""
+    permission_classes = [IsAuthenticated, IsAdminOrStaffOrReadOnly]
+
+    def post(self, request, pk):
+        from django.db import transaction
+        try:
+            obj = OtherIncome.objects.get(pk=pk)
+        except OtherIncome.DoesNotExist:
+            return Response({'error': True, 'message': 'Other Income entry not found.'}, status=404)
+
+        if obj.is_voided:
+            return Response({'error': True, 'message': 'This entry is already voided.'}, status=400)
+
+        reason = (request.data.get('void_reason') or request.data.get('reason') or '').strip()
+        if not reason:
+            return Response({'error': True, 'message': 'A void reason is required.'}, status=400)
+
+        with transaction.atomic():
+            obj.is_voided = True
+            obj.void_reason = reason
+            obj.voided_at = timezone.now()
+            obj.voided_by = request.user
+            obj.save(update_fields=['is_voided', 'void_reason', 'voided_at', 'voided_by', 'updated_at'])
+
+            OtherIncomeAuditLog.objects.create(
+                other_income=obj,
+                action='void',
+                previous_values={'is_voided': False},
+                new_values={'is_voided': True, 'void_reason': reason},
+                changed_by=request.user,
+            )
+
+        return Response(OtherIncomeSerializer(obj).data, status=status.HTTP_200_OK)
 

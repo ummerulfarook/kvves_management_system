@@ -1,10 +1,12 @@
 import { useEffect, useState, useCallback } from 'react'
 import {
   Row, Col, Card, Form, Input, InputNumber, Button, Select, DatePicker,
-  Table, Tag, Space, Tabs, Statistic, message, Divider, Typography, Modal, Radio
+  Table, Tag, Space, Tabs, Statistic, message, Divider, Typography, Modal, Radio,
+  AutoComplete, Tooltip
 } from 'antd'
 import {
-  PlusOutlined, UnorderedListOutlined, BarChartOutlined, SearchOutlined, DeleteOutlined, EditOutlined
+  PlusOutlined, UnorderedListOutlined, BarChartOutlined, SearchOutlined, DeleteOutlined,
+  EditOutlined, StopOutlined, HistoryOutlined, DollarOutlined
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import * as collectionsApi from '../../api/collections'
@@ -69,6 +71,31 @@ const CollectionsPage = () => {
   const [entryType, setEntryType] = useState('income')
   const [category, setCategory] = useState('')
 
+  // ─── Other Income state ───
+  const [otherIncomeForm] = Form.useForm()
+  const [editOtherIncomeForm] = Form.useForm()
+  const [otherIncomePayerType, setOtherIncomePayerType] = useState('member')
+  const [editOtherIncomePayerType, setEditOtherIncomePayerType] = useState('member')
+  const [otherIncomeDate, setOtherIncomeDate] = useState(dayjs())
+  const [otherIncomes, setOtherIncomes] = useState([])
+  const [otherIncomeSubtotal, setOtherIncomeSubtotal] = useState(0)
+  const [otherIncomeLoading, setOtherIncomeLoading] = useState(false)
+  const [otherIncomeSubmitting, setOtherIncomeSubmitting] = useState(false)
+  const [editOtherIncomeModal, setEditOtherIncomeModal] = useState(false)
+  const [editingOtherIncome, setEditingOtherIncome] = useState(null)
+  const [voidOtherIncomeModal, setVoidOtherIncomeModal] = useState(false)
+  const [voidingOtherIncome, setVoidingOtherIncome] = useState(null)
+  const [voidReason, setVoidReason] = useState('')
+  const [auditModal, setAuditModal] = useState(false)
+  const [auditRecord, setAuditRecord] = useState(null)
+
+  const otherIncomeDescOptions = [
+    { value: 'Old Welfare Repayment' },
+    { value: 'Previous Loan Settlement' },
+    { value: 'Old Welfare Arrears' },
+    { value: 'Miscellaneous Collection' },
+  ]
+
   // Load lists
   const loadEntries = useCallback(async () => {
     setLoading(true)
@@ -95,6 +122,137 @@ const CollectionsPage = () => {
   useEffect(() => {
     loadEntries()
   }, [loadEntries])
+
+  // Load Other Income entries for the selected date
+  const loadOtherIncomes = useCallback(async (targetDate = otherIncomeDate) => {
+    setOtherIncomeLoading(true)
+    try {
+      const res = await collectionsApi.getOtherIncomes({
+        date: (targetDate || dayjs()).format('YYYY-MM-DD'),
+        include_voided: 'true',
+      })
+      setOtherIncomes(res.data.results || [])
+      setOtherIncomeSubtotal(parseFloat(res.data.subtotal || 0) || 0)
+    } catch (_) {
+      message.error('Failed to load Other Income entries.')
+    }
+    setOtherIncomeLoading(false)
+  }, [otherIncomeDate])
+
+  useEffect(() => {
+    loadOtherIncomes(otherIncomeDate)
+  }, [loadOtherIncomes, otherIncomeDate])
+
+  const handleOtherIncomeSubmit = async (values) => {
+    setOtherIncomeSubmitting(true)
+    try {
+      const payload = {
+        date: values.date ? values.date.format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD'),
+        payer_type: otherIncomePayerType,
+        member: otherIncomePayerType === 'member' ? values.member : null,
+        payer_name: otherIncomePayerType === 'non_member' ? values.payer_name : '',
+        description: values.description,
+        amount: values.amount,
+        payment_mode: values.payment_mode || 'cash',
+        receipt_no: values.receipt_no || '',
+        remarks: values.remarks || '',
+      }
+      await collectionsApi.createOtherIncome(payload)
+      message.success('Other Income entry saved.')
+      const savedDate = values.date || dayjs()
+      otherIncomeForm.resetFields(['member', 'payer_name', 'description', 'amount', 'receipt_no', 'remarks'])
+      if (!savedDate.isSame(otherIncomeDate, 'day')) {
+        setOtherIncomeDate(savedDate)
+      } else {
+        loadOtherIncomes(savedDate)
+      }
+      loadEntries()
+    } catch (err) {
+      const errData = err?.response?.data
+      const errMsg = errData?.message || errData?.amount?.[0] || errData?.member?.[0] || errData?.payer_name?.[0] || errData?.description?.[0] || 'Failed to save Other Income entry.'
+      message.error(errMsg)
+    } finally {
+      setOtherIncomeSubmitting(false)
+    }
+  }
+
+  const openEditOtherIncome = (row) => {
+    setEditingOtherIncome(row)
+    const pType = row.payer_type || 'member'
+    setEditOtherIncomePayerType(pType)
+    if (pType === 'member' && members.length === 0) {
+      loadMembersForSelect('')
+    }
+    editOtherIncomeForm.setFieldsValue({
+      date: row.date ? dayjs(row.date) : dayjs(),
+      payer_type: pType,
+      member: row.member || undefined,
+      payer_name: row.payer_name || '',
+      description: row.description || '',
+      amount: safeParseFloat(row.amount),
+      payment_mode: row.payment_mode || 'cash',
+      receipt_no: row.receipt_no || '',
+      remarks: row.remarks || '',
+    })
+    setEditOtherIncomeModal(true)
+  }
+
+  const handleUpdateOtherIncome = async () => {
+    setOtherIncomeSubmitting(true)
+    try {
+      const values = await editOtherIncomeForm.validateFields()
+      const payload = {
+        date: values.date ? values.date.format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD'),
+        payer_type: editOtherIncomePayerType,
+        member: editOtherIncomePayerType === 'member' ? values.member : null,
+        payer_name: editOtherIncomePayerType === 'non_member' ? values.payer_name : '',
+        description: values.description,
+        amount: values.amount,
+        payment_mode: values.payment_mode || 'cash',
+        receipt_no: values.receipt_no || '',
+        remarks: values.remarks || '',
+      }
+      await collectionsApi.updateOtherIncome(editingOtherIncome.id, payload)
+      message.success('Other Income entry updated and audit log recorded.')
+      setEditOtherIncomeModal(false)
+      setEditingOtherIncome(null)
+      loadOtherIncomes(otherIncomeDate)
+      loadEntries()
+    } catch (err) {
+      const errData = err?.response?.data
+      const errMsg = errData?.message || errData?.amount?.[0] || errData?.description?.[0] || 'Failed to update Other Income entry.'
+      message.error(errMsg)
+    } finally {
+      setOtherIncomeSubmitting(false)
+    }
+  }
+
+  const openVoidOtherIncome = (row) => {
+    setVoidingOtherIncome(row)
+    setVoidReason('')
+    setVoidOtherIncomeModal(true)
+  }
+
+  const handleConfirmVoidOtherIncome = async () => {
+    if (!voidReason.trim()) {
+      message.warning('Please provide a reason for voiding this entry.')
+      return
+    }
+    setOtherIncomeSubmitting(true)
+    try {
+      await collectionsApi.voidOtherIncome(voidingOtherIncome.id, { void_reason: voidReason.trim() })
+      message.success('Other Income entry marked as voided.')
+      setVoidOtherIncomeModal(false)
+      setVoidingOtherIncome(null)
+      setVoidReason('')
+      loadOtherIncomes(otherIncomeDate)
+      loadEntries()
+    } catch (err) {
+      message.error(err?.response?.data?.message || 'Failed to void Other Income entry.')
+    } finally {
+      setOtherIncomeSubmitting(false)
+    }
+  }
 
   // Search members
   const loadMembersForSelect = useCallback(async (search = '') => {
@@ -399,10 +557,11 @@ const CollectionsPage = () => {
       message.success('Collection entry updated successfully!')
       setEditModal(false)
       setEditingEntry(null)
-      if (period === 'daily' && values.date) {
+      if (period === 'daily' && values.date && !values.date.isSame(filterDate, 'day')) {
         setFilterDate(values.date)
+      } else {
+        loadEntries()
       }
-      loadEntries()
     } catch (err) {
       message.error(err?.response?.data?.message || 'Failed to update entry.')
     } finally {
@@ -501,50 +660,83 @@ const CollectionsPage = () => {
 
       {/* Summary Cards */}
       {summary && (
-        <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-          <Col xs={24} sm={8}>
-            <Card bodyStyle={{ padding: 20 }} style={{ background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
-              <Statistic
-                title={<Text style={{ color: '#16a34a', fontWeight: 600 }}>Total Income</Text>}
-                value={parseFloat(summary.total_income)}
-                prefix="₹"
-                valueStyle={{ color: '#16a34a', fontWeight: 700 }}
-                formatter={(v) => v.toLocaleString('en-IN')}
-              />
-            </Card>
-          </Col>
-          <Col xs={24} sm={8}>
-            <Card bodyStyle={{ padding: 20 }} style={{ background: '#fef2f2', border: '1px solid #fecaca' }}>
-              <Statistic
-                title={<Text style={{ color: '#dc2626', fontWeight: 600 }}>Total Expenses</Text>}
-                value={parseFloat(summary.total_expense)}
-                prefix="₹"
-                valueStyle={{ color: '#dc2626', fontWeight: 700 }}
-                formatter={(v) => v.toLocaleString('en-IN')}
-              />
-            </Card>
-          </Col>
-          <Col xs={24} sm={8}>
-            <Card bodyStyle={{ padding: 20 }} style={{
-              background: parseFloat(summary.net_profit_loss) >= 0 ? '#eff6ff' : '#fffbeb',
-              border: parseFloat(summary.net_profit_loss) >= 0 ? '1px solid #bfdbfe' : '1px solid #fde68a'
-            }}>
-              <Statistic
-                title={<Text style={{
-                  color: parseFloat(summary.net_profit_loss) >= 0 ? '#2563eb' : '#d97706',
-                  fontWeight: 600
-                }}>Net Profit / Loss</Text>}
-                value={parseFloat(summary.net_profit_loss)}
-                prefix="₹"
-                valueStyle={{
-                  color: parseFloat(summary.net_profit_loss) >= 0 ? '#2563eb' : '#d97706',
-                  fontWeight: 700
-                }}
-                formatter={(v) => v.toLocaleString('en-IN')}
-              />
-            </Card>
-          </Col>
-        </Row>
+        <div style={{ marginBottom: 24 }}>
+          <Row gutter={[16, 16]}>
+            <Col xs={24} sm={8}>
+              <Card bodyStyle={{ padding: 20 }} style={{ background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
+                <Statistic
+                  title={<Text style={{ color: '#16a34a', fontWeight: 600 }}>Total Income</Text>}
+                  value={parseFloat(summary.total_income || 0)}
+                  prefix="₹"
+                  valueStyle={{ color: '#16a34a', fontWeight: 700 }}
+                  formatter={(v) => v.toLocaleString('en-IN')}
+                />
+              </Card>
+            </Col>
+            <Col xs={24} sm={8}>
+              <Card bodyStyle={{ padding: 20 }} style={{ background: '#fef2f2', border: '1px solid #fecaca' }}>
+                <Statistic
+                  title={<Text style={{ color: '#dc2626', fontWeight: 600 }}>Total Expenses</Text>}
+                  value={parseFloat(summary.total_expense || 0)}
+                  prefix="₹"
+                  valueStyle={{ color: '#dc2626', fontWeight: 700 }}
+                  formatter={(v) => v.toLocaleString('en-IN')}
+                />
+              </Card>
+            </Col>
+            <Col xs={24} sm={8}>
+              <Card bodyStyle={{ padding: 20 }} style={{
+                background: parseFloat(summary.net_profit_loss || 0) >= 0 ? '#eff6ff' : '#fffbeb',
+                border: parseFloat(summary.net_profit_loss || 0) >= 0 ? '1px solid #bfdbfe' : '1px solid #fde68a'
+              }}>
+                <Statistic
+                  title={<Text style={{
+                    color: parseFloat(summary.net_profit_loss || 0) >= 0 ? '#2563eb' : '#d97706',
+                    fontWeight: 600
+                  }}>Net Profit / Loss</Text>}
+                  value={parseFloat(summary.net_profit_loss || 0)}
+                  prefix="₹"
+                  valueStyle={{
+                    color: parseFloat(summary.net_profit_loss || 0) >= 0 ? '#2563eb' : '#d97706',
+                    fontWeight: 700
+                  }}
+                  formatter={(v) => v.toLocaleString('en-IN')}
+                />
+              </Card>
+            </Col>
+          </Row>
+
+          {/* Daily Collection Income Subtotals (Welfare + Loan + Other Income) */}
+          <Row gutter={[12, 12]} style={{ marginTop: 12 }}>
+            <Col xs={24} sm={8}>
+              <Card size="small" style={{ borderColor: '#ddd6fe', background: '#f5f3ff' }}>
+                <Text style={{ fontSize: 12, color: '#6d28d9', fontWeight: 600 }}>Welfare Collections</Text>
+                <div style={{ fontSize: 18, fontWeight: 700, color: '#5b21b6' }}>
+                  {formatCurrency(summary.welfare_total || 0)}
+                </div>
+              </Card>
+            </Col>
+            <Col xs={24} sm={8}>
+              <Card size="small" style={{ borderColor: '#a5f3fc', background: '#ecfeff' }}>
+                <Text style={{ fontSize: 12, color: '#0e7490', fontWeight: 600 }}>Loan Collections</Text>
+                <div style={{ fontSize: 18, fontWeight: 700, color: '#155e75' }}>
+                  {formatCurrency(summary.loan_total || 0)}
+                </div>
+              </Card>
+            </Col>
+            <Col xs={24} sm={8}>
+              <Card size="small" style={{ borderColor: '#99f6e4', background: '#f0fdfa' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={{ fontSize: 12, color: '#0f766e', fontWeight: 600 }}>Other Income Subtotal</Text>
+                  <Tag color="cyan" style={{ margin: 0 }}>{summary.other_income_count || 0} entries</Tag>
+                </div>
+                <div style={{ fontSize: 18, fontWeight: 700, color: '#115e59' }}>
+                  {formatCurrency(summary.other_income_total || 0)}
+                </div>
+              </Card>
+            </Col>
+          </Row>
+        </div>
       )}
 
       <Tabs
@@ -561,6 +753,7 @@ const CollectionsPage = () => {
               </span>
             ),
             children: (
+              <div>
               <Card title="New Collection or Expense Record" style={{ maxWidth: 800, margin: '0 auto' }}>
                 <Form
                   form={form}
@@ -781,8 +974,297 @@ const CollectionsPage = () => {
                   </Form.Item>
                 </Form>
               </Card>
-            )
-          },
+
+              {/* ─── SEPARATE SECTION: OTHER INCOME (Old Welfares / Old Loans / Misc) ─── */}
+              <Card
+                title={
+                  <Space>
+                    <DollarOutlined style={{ color: '#0d9488' }} />
+                    <span>Other Income</span>
+                    <Tag color="cyan">Old Welfares · Old Loans · Misc Receipts</Tag>
+                  </Space>
+                }
+                style={{ maxWidth: 1000, margin: '24px auto 0', border: '1px solid #99f6e4' }}
+              >
+                <Form
+                  form={otherIncomeForm}
+                  layout="vertical"
+                  onFinish={handleOtherIncomeSubmit}
+                  initialValues={{ date: dayjs(), payment_mode: 'cash' }}
+                >
+                  <Row gutter={16}>
+                    <Col xs={24} sm={8}>
+                      <Form.Item label="Date" name="date" rules={[{ required: true, message: 'Select date' }]}>
+                        <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} sm={8}>
+                      <Form.Item label="Payer Type" required>
+                        <Radio.Group
+                          value={otherIncomePayerType}
+                          onChange={(e) => {
+                            setOtherIncomePayerType(e.target.value)
+                            otherIncomeForm.setFieldsValue({ member: undefined, payer_name: '' })
+                          }}
+                        >
+                          <Radio value="member">Member</Radio>
+                          <Radio value="non_member">Non-member</Radio>
+                        </Radio.Group>
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} sm={8}>
+                      <Form.Item label="Payment Mode" name="payment_mode" rules={[{ required: true }]}>
+                        <Select>
+                          <Option value="cash">Cash</Option>
+                          <Option value="bank_transfer">Bank Transfer</Option>
+                          <Option value="upi">UPI</Option>
+                          <Option value="cheque">Cheque</Option>
+                        </Select>
+                      </Form.Item>
+                    </Col>
+
+                    {otherIncomePayerType === 'member' ? (
+                      <Col xs={24} sm={12}>
+                        <Form.Item
+                          label="Payer Name (Member)"
+                          name="member"
+                          rules={[{ required: true, message: 'Select a member' }]}
+                        >
+                          <Select
+                            showSearch
+                            loading={membersLoading}
+                            filterOption={false}
+                            onSearch={loadMembersForSelect}
+                            onFocus={() => members.length === 0 && loadMembersForSelect('')}
+                            placeholder="Search member by name or number..."
+                          >
+                            {members.map((m) => (
+                              <Option key={m.id} value={m.id}>
+                                {m.full_name} ({m.member_no})
+                              </Option>
+                            ))}
+                          </Select>
+                        </Form.Item>
+                      </Col>
+                    ) : (
+                      <Col xs={24} sm={12}>
+                        <Form.Item
+                          label="Payer Name (Non-member)"
+                          name="payer_name"
+                          rules={[{ required: true, whitespace: true, message: 'Enter payer name' }]}
+                        >
+                          <Input placeholder="Enter payer full name..." />
+                        </Form.Item>
+                      </Col>
+                    )}
+
+                    <Col xs={24} sm={12}>
+                      <Form.Item
+                        label="Payment Type / Description"
+                        name="description"
+                        rules={[{ required: true, whitespace: true, message: 'Enter payment type or description' }]}
+                      >
+                        <AutoComplete
+                          options={otherIncomeDescOptions}
+                          placeholder='e.g. Old Welfare — W-005 repayment, Previous loan settlement'
+                          allowClear
+                          filterOption={(inputValue, option) =>
+                            option.value.toUpperCase().includes(inputValue.toUpperCase())
+                          }
+                        />
+                      </Form.Item>
+                    </Col>
+
+                    <Col xs={24} sm={8}>
+                      <Form.Item
+                        label="Amount (₹)"
+                        name="amount"
+                        rules={[
+                          { required: true, message: 'Enter amount' },
+                          {
+                            validator: (_, val) =>
+                              val && parseFloat(val) > 0
+                                ? Promise.resolve()
+                                : Promise.reject(new Error('Amount must be greater than 0')),
+                          },
+                        ]}
+                      >
+                        <InputNumber min={0.01} step={1} style={{ width: '100%' }} prefix="₹" placeholder="0.00" />
+                      </Form.Item>
+                    </Col>
+
+                    <Col xs={24} sm={8}>
+                      <Form.Item label="Receipt Number (optional)" name="receipt_no">
+                        <Input placeholder="Optional receipt / ref no" />
+                      </Form.Item>
+                    </Col>
+
+                    <Col xs={24} sm={8}>
+                      <Form.Item label="Remarks (optional)" name="remarks">
+                        <Input placeholder="Additional notes..." />
+                      </Form.Item>
+                    </Col>
+                  </Row>
+
+                  <Button
+                    type="primary"
+                    htmlType="submit"
+                    icon={<PlusOutlined />}
+                    loading={otherIncomeSubmitting}
+                    disabled={!canWrite}
+                    style={{ background: '#0d9488', borderColor: '#0d9488' }}
+                  >
+                    Add Other Income Entry
+                  </Button>
+                </Form>
+
+                <Divider style={{ margin: '20px 0 16px' }} />
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 12 }}>
+                  <Space wrap>
+                    <Text strong>Other Income Entries for:</Text>
+                    <DatePicker
+                      value={otherIncomeDate}
+                      onChange={(d) => d && setOtherIncomeDate(d)}
+                      format="DD/MM/YYYY"
+                      allowClear={false}
+                    />
+                  </Space>
+                  <div style={{ background: '#f0fdfa', border: '1px solid #99f6e4', padding: '6px 14px', borderRadius: 8 }}>
+                    <Text style={{ color: '#0f766e', fontWeight: 600 }}>
+                      Other Income Subtotal ({otherIncomeDate.format('DD/MM/YYYY')}):{' '}
+                    </Text>
+                    <Text strong style={{ color: '#0f766e', fontSize: 16 }}>
+                      {formatCurrency(otherIncomeSubtotal)}
+                    </Text>
+                  </div>
+                </div>
+
+                <Table
+                  dataSource={otherIncomes}
+                  rowKey="id"
+                  size="small"
+                  loading={otherIncomeLoading}
+                  pagination={false}
+                  scroll={{ x: true }}
+                  locale={{ emptyText: 'No Other Income entries recorded for this date.' }}
+                  columns={[
+                    {
+                      title: 'Payer',
+                      key: 'payer',
+                      render: (_, row) => (
+                        <div style={{ opacity: row.is_voided ? 0.6 : 1 }}>
+                          <Text strong delete={row.is_voided}>{row.payer_name}</Text>
+                          <div>
+                            {row.payer_type === 'member' ? (
+                              <Tag color="blue" style={{ fontSize: 10 }}>Member {row.member_no ? `(${row.member_no})` : ''}</Tag>
+                            ) : (
+                              <Tag color="default" style={{ fontSize: 10 }}>Non-member</Tag>
+                            )}
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      title: 'Description',
+                      dataIndex: 'description',
+                      render: (v, row) => (
+                        <div style={{ opacity: row.is_voided ? 0.6 : 1 }}>
+                          <Text delete={row.is_voided}>{v}</Text>
+                          {row.remarks && <div style={{ fontSize: 11, color: '#64748b' }}>{row.remarks}</div>}
+                          {row.is_voided && (
+                            <div style={{ fontSize: 11, color: '#dc2626', marginTop: 2 }}>
+                              Voided reason: {row.void_reason}
+                            </div>
+                          )}
+                        </div>
+                      ),
+                    },
+                    {
+                      title: 'Mode / Receipt',
+                      key: 'mode',
+                      render: (_, row) => (
+                        <div>
+                          <Tag color="cyan" style={{ textTransform: 'capitalize' }}>{row.payment_mode?.replace(/_/g, ' ')}</Tag>
+                          {row.receipt_no && <div style={{ fontSize: 11, color: '#64748b' }}>Ref: {row.receipt_no}</div>}
+                        </div>
+                      ),
+                    },
+                    {
+                      title: 'Amount',
+                      dataIndex: 'amount',
+                      align: 'right',
+                      render: (v, row) => (
+                        <Text
+                          strong
+                          delete={row.is_voided}
+                          style={{ color: row.is_voided ? '#94a3b8' : '#0f766e' }}
+                        >
+                          {formatCurrency(v)}
+                        </Text>
+                      ),
+                    },
+                    {
+                      title: 'Status',
+                      key: 'status',
+                      render: (_, row) => (
+                        <Space direction="vertical" size={2}>
+                          {row.is_voided ? (
+                            <Tag color="error">VOIDED</Tag>
+                          ) : (
+                            <Tag color="success">Active</Tag>
+                          )}
+                          {row.audit_logs && row.audit_logs.length > 0 && (
+                            <Tag color="orange" style={{ fontSize: 10 }}>
+                              {row.audit_logs.filter(l => l.action === 'edit').length} edit(s)
+                            </Tag>
+                          )}
+                        </Space>
+                      ),
+                    },
+                    {
+                      title: 'Action',
+                      key: 'action',
+                      render: (_, row) => (
+                        <Space size={4}>
+                          {canWrite && !row.is_voided && (
+                            <Tooltip title="Edit entry">
+                              <Button
+                                type="text"
+                                size="small"
+                                icon={<EditOutlined />}
+                                onClick={() => openEditOtherIncome(row)}
+                              />
+                            </Tooltip>
+                          )}
+                          <Tooltip title="View audit trail">
+                            <Button
+                              type="text"
+                              size="small"
+                              icon={<HistoryOutlined />}
+                              onClick={() => { setAuditRecord(row); setAuditModal(true) }}
+                            />
+                          </Tooltip>
+                          {canWrite && !row.is_voided && (
+                            <Tooltip title="Void / Cancel entry">
+                              <Button
+                                type="text"
+                                size="small"
+                                danger
+                                icon={<StopOutlined />}
+                                onClick={() => openVoidOtherIncome(row)}
+                              />
+                            </Tooltip>
+                          )}
+                        </Space>
+                      ),
+                    },
+                  ]}
+                />
+              </Card>
+            </div>
+          )
+        },
           /* --- TAB 2: HISTORY LIST --- */
           {
             key: 'history',
@@ -933,6 +1415,206 @@ const CollectionsPage = () => {
             </Col>
           </Row>
         </Form>
+      </Modal>
+
+      {/* Edit Other Income Modal */}
+      <Modal
+        title="Edit Other Income Entry"
+        open={editOtherIncomeModal}
+        onCancel={() => { setEditOtherIncomeModal(false); setEditingOtherIncome(null) }}
+        onOk={handleUpdateOtherIncome}
+        confirmLoading={otherIncomeSubmitting}
+        okText="Save Changes"
+        width={600}
+      >
+        <Form form={editOtherIncomeForm} layout="vertical">
+          <Row gutter={16}>
+            <Col xs={12}>
+              <Form.Item label="Date" name="date" rules={[{ required: true }]}>
+                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+              </Form.Item>
+            </Col>
+            <Col xs={12}>
+              <Form.Item label="Payer Type" required>
+                <Radio.Group
+                  value={editOtherIncomePayerType}
+                  onChange={(e) => {
+                    setEditOtherIncomePayerType(e.target.value)
+                    editOtherIncomeForm.setFieldsValue({ member: undefined, payer_name: '' })
+                  }}
+                >
+                  <Radio value="member">Member</Radio>
+                  <Radio value="non_member">Non-member</Radio>
+                </Radio.Group>
+              </Form.Item>
+            </Col>
+            {editOtherIncomePayerType === 'member' ? (
+              <Col xs={24}>
+                <Form.Item label="Select Member" name="member" rules={[{ required: true, message: 'Select a member' }]}>
+                  <Select
+                    showSearch
+                    loading={membersLoading}
+                    filterOption={false}
+                    onSearch={loadMembersForSelect}
+                    onFocus={() => members.length === 0 && loadMembersForSelect('')}
+                    placeholder="Search member..."
+                  >
+                    {members.map((m) => (
+                      <Option key={m.id} value={m.id}>{m.full_name} ({m.member_no})</Option>
+                    ))}
+                  </Select>
+                </Form.Item>
+              </Col>
+            ) : (
+              <Col xs={24}>
+                <Form.Item label="Payer Name (Non-member)" name="payer_name" rules={[{ required: true, whitespace: true, message: 'Enter payer name' }]}>
+                  <Input />
+                </Form.Item>
+              </Col>
+            )}
+            <Col xs={24}>
+              <Form.Item label="Payment Type / Description" name="description" rules={[{ required: true, whitespace: true }]}>
+                <AutoComplete options={otherIncomeDescOptions} />
+              </Form.Item>
+            </Col>
+            <Col xs={12}>
+              <Form.Item
+                label="Amount (₹)"
+                name="amount"
+                rules={[
+                  { required: true, message: 'Enter amount' },
+                  {
+                    validator: (_, val) =>
+                      val && parseFloat(val) > 0
+                        ? Promise.resolve()
+                        : Promise.reject(new Error('Amount must be greater than 0')),
+                  },
+                ]}
+              >
+                <InputNumber min={0.01} step={1} style={{ width: '100%' }} prefix="₹" />
+              </Form.Item>
+            </Col>
+            <Col xs={12}>
+              <Form.Item label="Payment Mode" name="payment_mode" rules={[{ required: true }]}>
+                <Select>
+                  <Option value="cash">Cash</Option>
+                  <Option value="bank_transfer">Bank Transfer</Option>
+                  <Option value="upi">UPI</Option>
+                  <Option value="cheque">Cheque</Option>
+                </Select>
+              </Form.Item>
+            </Col>
+            <Col xs={12}>
+              <Form.Item label="Receipt Number" name="receipt_no">
+                <Input />
+              </Form.Item>
+            </Col>
+            <Col xs={12}>
+              <Form.Item label="Remarks" name="remarks">
+                <Input />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Form>
+      </Modal>
+
+      {/* Void Other Income Modal */}
+      <Modal
+        title="Void / Cancel Other Income Entry"
+        open={voidOtherIncomeModal}
+        onCancel={() => { setVoidOtherIncomeModal(false); setVoidingOtherIncome(null); setVoidReason('') }}
+        onOk={handleConfirmVoidOtherIncome}
+        confirmLoading={otherIncomeSubmitting}
+        okText="Confirm Void"
+        okButtonProps={{ danger: true }}
+      >
+        {voidingOtherIncome && (
+          <div style={{ marginBottom: 16 }}>
+            <p>
+              You are about to void the Other Income entry from <strong>{voidingOtherIncome.payer_name}</strong> for{' '}
+              <strong>{formatCurrency(voidingOtherIncome.amount)}</strong> ({voidingOtherIncome.description}).
+            </p>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              Note: This record will remain visible for audit purposes but will be marked as VOIDED and excluded from all totals.
+            </Text>
+          </div>
+        )}
+        <Form layout="vertical">
+          <Form.Item label="Void Reason" required>
+            <TextArea
+              rows={3}
+              value={voidReason}
+              onChange={(e) => setVoidReason(e.target.value)}
+              placeholder="Enter reason for voiding/cancelling this entry..."
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      {/* Other Income Audit Trail Modal */}
+      <Modal
+        title={`Audit Trail — ${auditRecord?.payer_name || ''}`}
+        open={auditModal}
+        onCancel={() => { setAuditModal(false); setAuditRecord(null) }}
+        footer={<Button onClick={() => { setAuditModal(false); setAuditRecord(null) }}>Close</Button>}
+        width={650}
+      >
+        {auditRecord && (
+          <div>
+            <div style={{ marginBottom: 12, fontSize: 12, color: '#64748b' }}>
+              Created by: <strong>{auditRecord.created_by_name || 'System'}</strong> on{' '}
+              {dayjs(auditRecord.created_at).format('DD/MM/YYYY hh:mm A')}
+              {auditRecord.is_voided && (
+                <div style={{ color: '#dc2626', marginTop: 4 }}>
+                  Voided by: <strong>{auditRecord.voided_by_name || 'Admin'}</strong> on{' '}
+                  {auditRecord.voided_at ? dayjs(auditRecord.voided_at).format('DD/MM/YYYY hh:mm A') : ''} — Reason: {auditRecord.void_reason}
+                </div>
+              )}
+            </div>
+            {auditRecord.audit_logs && auditRecord.audit_logs.length > 0 ? (
+              <Table
+                dataSource={auditRecord.audit_logs}
+                rowKey="id"
+                size="small"
+                pagination={false}
+                columns={[
+                  {
+                    title: 'Action',
+                    dataIndex: 'action',
+                    render: (v) => <Tag color={v === 'void' ? 'error' : 'orange'}>{v?.toUpperCase()}</Tag>,
+                  },
+                  {
+                    title: 'Changes (Original → New)',
+                    key: 'changes',
+                    render: (_, log) => (
+                      <div style={{ fontSize: 12 }}>
+                        {Object.keys(log.new_values || {}).map((field) => (
+                          <div key={field}>
+                            <strong style={{ textTransform: 'capitalize' }}>{field.replace(/_/g, ' ')}:</strong>{' '}
+                            <Text delete type="secondary">{String(log.previous_values?.[field] ?? '—')}</Text> →{' '}
+                            <Text strong>{String(log.new_values?.[field] ?? '—')}</Text>
+                          </div>
+                        ))}
+                      </div>
+                    ),
+                  },
+                  {
+                    title: 'Changed By / Time',
+                    key: 'who',
+                    render: (_, log) => (
+                      <div style={{ fontSize: 11 }}>
+                        <div>{log.changed_by_name || 'Admin'}</div>
+                        <div style={{ color: '#64748b' }}>{dayjs(log.changed_at).format('DD/MM/YYYY hh:mm A')}</div>
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+            ) : (
+              <Text type="secondary">No edits or void actions recorded for this entry.</Text>
+            )}
+          </div>
+        )}
       </Modal>
     </div>
   )

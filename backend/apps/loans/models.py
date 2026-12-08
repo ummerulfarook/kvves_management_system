@@ -126,7 +126,7 @@ class Loan(models.Model):
             if remaining_payment <= Decimal('0.00'):
                 break
 
-            needed = r.loan.emi_amount - (r.amount_paid if r.is_paid else Decimal('0.00'))
+            needed = r.loan.emi_amount - (r.amount_paid or Decimal('0.00'))
             if needed <= Decimal('0.00'):
                 continue
 

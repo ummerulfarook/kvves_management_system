@@ -242,7 +242,13 @@ def export_period_report(data):
         ws_ledger.append([sl, 'Welfare Surcharges, Grace Reductions & Other Profits', other_inc_val, ''])
         sl += 1
 
-    # 7. Standard Dues
+    # 7. Other Income / Old Repayments (from Daily Collections Other Income)
+    direct_other_inc_val = float(data.get('direct_other_incomes') or 0)
+    if direct_other_inc_val > 0:
+        ws_ledger.append([sl, 'Other Income / Old Repayments', direct_other_inc_val, ''])
+        sl += 1
+
+    # 8. Standard Dues
     dues_val = float(data.get('dues_collected') or 0)
     if dues_val > 0:
         ws_ledger.append([sl, 'Standard Dues Collected', dues_val, ''])
@@ -320,6 +326,8 @@ def export_period_report(data):
         ('Masavari Collections', float(data.get('masavari_collected', 0))),
         ('Masavari Payments Count', data.get('masavari_count', 0)),
         ('Deposits Made', float(data.get('deposits_made', 0))),
+        ('Other Profits & Surcharges', float(data.get('other_incomes', 0))),
+        ('Other Income / Old Repayments', float(data.get('direct_other_incomes', 0))),
         ('New Members Joined', data.get('new_members', 0)),
         ('New Loans Count', data.get('new_loans', 0)),
         ('New Loans Total Amount', float(data.get('new_loans_amount', 0))),
@@ -376,6 +384,37 @@ def export_period_report(data):
                 w.get('cheque_number') or ''
             ])
         auto_column_width(ws_w)
+
+    # Sheet 5: Other Income / Old Repayments
+    direct_other_incomes = data.get('direct_other_incomes_list', [])
+    if direct_other_incomes:
+        ws_oi = wb.create_sheet('Other Income')
+        ws_oi.append([
+            'Date', 'Payer Type', 'Payer Name', 'Member No',
+            'Payment Type / Description', 'Amount (₹)', 'Payment Mode', 'Receipt No', 'Remarks'
+        ])
+        style_header_row(ws_oi)
+        oi_total = 0.0
+        for oi in direct_other_incomes:
+            amt = float(oi.get('amount') or 0)
+            oi_total += amt
+            pm = oi.get('payment_mode', 'cash')
+            ws_oi.append([
+                oi.get('date'),
+                'Member' if oi.get('payer_type') == 'member' else 'Non-Member',
+                oi.get('payer_name') or '',
+                oi.get('member_no') or 'Non-Member',
+                oi.get('description') or '',
+                amt,
+                pm.replace('_', ' ').title() if pm else 'Cash',
+                oi.get('receipt_no') or '',
+                oi.get('remarks') or '',
+            ])
+        ws_oi.append(['', '', '', '', 'Subtotal — Other Income', oi_total, '', '', ''])
+        sub_row = ws_oi.max_row
+        ws_oi.cell(row=sub_row, column=5).font = Font(bold=True)
+        ws_oi.cell(row=sub_row, column=6).font = Font(bold=True)
+        auto_column_width(ws_oi)
 
     output = BytesIO()
     wb.save(output)

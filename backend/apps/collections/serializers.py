@@ -1,5 +1,6 @@
+from decimal import Decimal
 from rest_framework import serializers
-from .models import DailyEntry
+from .models import DailyEntry, OtherIncome, OtherIncomeAuditLog
 
 
 class DailyEntrySerializer(serializers.ModelSerializer):
@@ -17,3 +18,77 @@ class DailyEntrySerializer(serializers.ModelSerializer):
         if obj.recorded_by:
             return obj.recorded_by.get_full_name() or obj.recorded_by.username
         return None
+
+
+class OtherIncomeAuditLogSerializer(serializers.ModelSerializer):
+    changed_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OtherIncomeAuditLog
+        fields = ['id', 'action', 'previous_values', 'new_values', 'changed_by', 'changed_by_name', 'changed_at']
+
+    def get_changed_by_name(self, obj):
+        if obj.changed_by:
+            return obj.changed_by.get_full_name() or obj.changed_by.username
+        return None
+
+
+class OtherIncomeSerializer(serializers.ModelSerializer):
+    member_no = serializers.CharField(source='member.member_no', read_only=True, default='')
+    member_full_name = serializers.CharField(source='member.full_name', read_only=True, default='')
+    created_by_name = serializers.SerializerMethodField()
+    voided_by_name = serializers.SerializerMethodField()
+    audit_logs = OtherIncomeAuditLogSerializer(many=True, read_only=True)
+    payer_name = serializers.CharField(required=False, allow_blank=True, default='')
+    receipt_no = serializers.CharField(required=False, allow_blank=True, allow_null=True, default='')
+    remarks = serializers.CharField(required=False, allow_blank=True, allow_null=True, default='')
+
+    class Meta:
+        model = OtherIncome
+        fields = '__all__'
+        read_only_fields = [
+            'is_voided', 'void_reason', 'voided_at', 'voided_by',
+            'created_by', 'created_at', 'updated_at',
+        ]
+
+    def get_created_by_name(self, obj):
+        if obj.created_by:
+            return obj.created_by.get_full_name() or obj.created_by.username
+        return None
+
+    def get_voided_by_name(self, obj):
+        if obj.voided_by:
+            return obj.voided_by.get_full_name() or obj.voided_by.username
+        return None
+
+    def validate_amount(self, value):
+        if value is None or Decimal(str(value)) <= Decimal('0.00'):
+            raise serializers.ValidationError('Amount must be greater than zero.')
+        return value
+
+    def validate_description(self, value):
+        if not value or not str(value).strip():
+            raise serializers.ValidationError('Payment type / description is required.')
+        return str(value).strip()
+
+    def validate(self, attrs):
+        payer_type = attrs.get('payer_type', self.instance.payer_type if self.instance else 'member')
+        member = attrs.get('member', self.instance.member if self.instance else None)
+        payer_name = attrs.get('payer_name', self.instance.payer_name if self.instance else '')
+
+        if payer_type == 'member':
+            if not member:
+                raise serializers.ValidationError({'member': 'Please select a member.'})
+            attrs['payer_name'] = member.full_name
+        else:
+            attrs['member'] = None
+            if not payer_name or not str(payer_name).strip():
+                raise serializers.ValidationError({'payer_name': 'Payer name is required for non-member entries.'})
+            attrs['payer_name'] = str(payer_name).strip()
+
+        if 'receipt_no' in attrs and attrs['receipt_no'] is None:
+            attrs['receipt_no'] = ''
+        if 'remarks' in attrs and attrs['remarks'] is None:
+            attrs['remarks'] = ''
+
+        return attrs
