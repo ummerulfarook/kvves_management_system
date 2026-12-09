@@ -248,7 +248,13 @@ def export_period_report(data):
         ws_ledger.append([sl, 'Other Income / Old Repayments', direct_other_inc_val, ''])
         sl += 1
 
-    # 8. Standard Dues
+    # 8. District (TCR) Commission & Income
+    district_inc_val = float(data.get('district_incomes') or 0)
+    if district_inc_val > 0:
+        ws_ledger.append([sl, 'District (TCR) Commission & Income', district_inc_val, ''])
+        sl += 1
+
+    # 9. Standard Dues
     dues_val = float(data.get('dues_collected') or 0)
     if dues_val > 0:
         ws_ledger.append([sl, 'Standard Dues Collected', dues_val, ''])
@@ -328,6 +334,8 @@ def export_period_report(data):
         ('Deposits Made', float(data.get('deposits_made', 0))),
         ('Other Profits & Surcharges', float(data.get('other_incomes', 0))),
         ('Other Income / Old Repayments', float(data.get('direct_other_incomes', 0))),
+        ('District (TCR) Commission & Income', float(data.get('district_incomes', 0))),
+        ('District (TCR) Expenses', float(data.get('district_expenses', 0))),
         ('New Members Joined', data.get('new_members', 0)),
         ('New Loans Count', data.get('new_loans', 0)),
         ('New Loans Total Amount', float(data.get('new_loans_amount', 0))),
@@ -415,6 +423,46 @@ def export_period_report(data):
         ws_oi.cell(row=sub_row, column=5).font = Font(bold=True)
         ws_oi.cell(row=sub_row, column=6).font = Font(bold=True)
         auto_column_width(ws_oi)
+
+    # Sheet 6: District (TCR) Commission & Expenses
+    district_inc_list = data.get('district_incomes_list', [])
+    district_exp_list = data.get('district_expenses_list', [])
+    if district_inc_list or district_exp_list:
+        ws_dt = wb.create_sheet('District TCR Ledger')
+        ws_dt.append([
+            'Date', 'Type', 'Heading (Source / Destination)', 'Name / Party',
+            'Member No', 'Scheme', 'Description', 'Amount (₹)', 'Payment Mode', 'Receipt No'
+        ])
+        style_header_row(ws_dt)
+        for item in district_inc_list:
+            pm = item.get('payment_mode', 'cash')
+            ws_dt.append([
+                item.get('date'),
+                'Income / Commission',
+                item.get('heading') or '',
+                item.get('party_name') or '',
+                item.get('member_no') or '',
+                item.get('scheme_name') or '',
+                item.get('description') or '',
+                float(item.get('amount') or 0),
+                pm.replace('_', ' ').title() if pm else 'Cash',
+                item.get('receipt_no') or '',
+            ])
+        for item in district_exp_list:
+            pm = item.get('payment_mode', 'cash')
+            ws_dt.append([
+                item.get('date'),
+                'Expense',
+                item.get('heading') or '',
+                item.get('party_name') or '',
+                item.get('member_no') or '',
+                item.get('scheme_name') or '',
+                item.get('description') or '',
+                float(item.get('amount') or 0),
+                pm.replace('_', ' ').title() if pm else 'Cash',
+                item.get('receipt_no') or '',
+            ])
+        auto_column_width(ws_dt)
 
     output = BytesIO()
     wb.save(output)

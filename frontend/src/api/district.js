@@ -13,3 +13,10 @@ export const getDistrictScheme = (id) => api.get(`/district-schemes/${id}/`)
 export const createDistrictScheme = (data) => api.post('/district-schemes/', data)
 export const updateDistrictScheme = (id, data) => api.patch(`/district-schemes/${id}/`, data)
 export const deleteDistrictScheme = (id) => api.delete(`/district-schemes/${id}/`)
+
+// District Income / Commission & Expenses
+export const getDistrictTransactions = (params) => api.get('/district-transactions/', { params })
+export const getDistrictTransaction = (id) => api.get(`/district-transactions/${id}/`)
+export const createDistrictTransaction = (data) => api.post('/district-transactions/', data)
+export const updateDistrictTransaction = (id, data) => api.patch(`/district-transactions/${id}/`, data)
+export const deleteDistrictTransaction = (id) => api.delete(`/district-transactions/${id}/`)

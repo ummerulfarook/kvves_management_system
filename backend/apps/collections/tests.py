@@ -356,3 +356,112 @@ class DailyCollectionEditAndOtherIncomeTests(TestCase):
         rep_data = self.client.get('/api/reports/period/', {'period': 'daily', 'date': self.today.isoformat()}).data
         excel_bytes = export_period_report(rep_data)
         self.assertTrue(len(excel_bytes) > 0)
+
+    def test_district_transactions_and_non_member_history(self):
+        from apps.activities.models import DistrictScheme
+
+        # 1. Non-member welfare payment shows non_member_name in DailyEntrySerializer & search
+        nm_enrollment = ChitEnrollment.objects.create(
+            member=None,
+            non_member_name='Ali NonMember',
+            non_member_phone='9000011111',
+            chit_group=self.group,
+            ticket_number='2',
+            enrollment_date=datetime.date(2026, 1, 1),
+            status='active',
+        )
+        nm_res = self.client.post('/api/collections/daily/', {
+            'date': self.today.isoformat(),
+            'entry_type': 'income',
+            'category': 'welfare_payment',
+            'welfare_group': nm_enrollment.id,
+            'month_number': 1,
+            'amount': '1000.00',
+            'payment_mode': 'cash',
+        }, format='json')
+        self.assertEqual(nm_res.status_code, 201)
+        self.assertEqual(nm_res.data['member_name'], 'Ali NonMember')
+        self.assertEqual(nm_res.data['member_no'], 'Non-Member')
+        self.assertTrue(nm_res.data['is_non_member'])
+
+        search_nm = self.client.get('/api/collections/daily/', {'search': 'Ali NonMember'})
+        self.assertEqual(search_nm.status_code, 200)
+        results = search_nm.data.get('results', search_nm.data)
+        self.assertEqual(len(results), 1)
+
+        # 2. District Scheme & District (TCR) Income (commission) + Expense
+        scheme = DistrictScheme.objects.create(
+            name='TCR Traders Welfare 2026',
+            scheme_code='TCR-W-26',
+            status='active',
+        )
+
+        # Invalid amount rejected
+        bad_dt = self.client.post('/api/district-transactions/', {
+            'date': self.today.isoformat(),
+            'transaction_type': 'income',
+            'heading': 'Commission',
+            'amount': '0',
+        }, format='json')
+        self.assertEqual(bad_dt.status_code, 400)
+
+        # Income / Commission from member payment through unit
+        dt_inc = self.client.post('/api/district-transactions/', {
+            'date': self.today.isoformat(),
+            'transaction_type': 'income',
+            'heading': 'District Welfare Commission — TCR',
+            'payer_type': 'member',
+            'member': self.member.id,
+            'district_scheme': scheme.id,
+            'description': '5% commission for collecting TCR welfare from unit member',
+            'amount': '350.00',
+            'payment_mode': 'cash',
+            'receipt_no': 'DT-01',
+        }, format='json')
+        self.assertEqual(dt_inc.status_code, 201)
+        self.assertEqual(dt_inc.data['party_name'], 'Ramesh Kumar')
+        self.assertEqual(dt_inc.data['scheme_name'], 'TCR Traders Welfare 2026')
+
+        # Expense from District (TCR) section
+        dt_exp = self.client.post('/api/district-transactions/', {
+            'date': self.today.isoformat(),
+            'transaction_type': 'expense',
+            'heading': 'Remittance / Travel to TCR District Office',
+            'payer_type': 'other',
+            'party_name': 'TCR District Office',
+            'district_scheme': scheme.id,
+            'description': 'District meeting travel & courier expenses',
+            'amount': '120.00',
+            'payment_mode': 'cash',
+            'receipt_no': 'DT-02',
+        }, format='json')
+        self.assertEqual(dt_exp.status_code, 201)
+
+        # Verify /api/district-transactions/ totals
+        dt_list = self.client.get('/api/district-transactions/', {'date': self.today.isoformat()})
+        self.assertEqual(dt_list.status_code, 200)
+        self.assertEqual(Decimal(dt_list.data['total_income']), Decimal('350.00'))
+        self.assertEqual(Decimal(dt_list.data['total_expense']), Decimal('120.00'))
+        self.assertEqual(Decimal(dt_list.data['net_balance']), Decimal('230.00'))
+
+        # Verify DailySummaryView includes District Income (350) & District Expense (120) + Welfare (1000)
+        sum_res = self.client.get('/api/collections/summary/', {'date': self.today.isoformat()})
+        self.assertEqual(sum_res.status_code, 200)
+        self.assertEqual(Decimal(sum_res.data['district_income_total']), Decimal('350.00'))
+        self.assertEqual(Decimal(sum_res.data['district_expense_total']), Decimal('120.00'))
+        self.assertEqual(Decimal(sum_res.data['total_income']), Decimal('1350.00'))
+        self.assertEqual(Decimal(sum_res.data['total_expense']), Decimal('120.00'))
+        self.assertEqual(Decimal(sum_res.data['net_profit_loss']), Decimal('1230.00'))
+
+        # Verify PeriodReportView & Excel export reflect District Commission & Expenses
+        rep = self.client.get('/api/reports/period/', {'period': 'daily', 'date': self.today.isoformat()})
+        self.assertEqual(rep.status_code, 200)
+        self.assertEqual(Decimal(rep.data['district_incomes']), Decimal('350.00'))
+        self.assertEqual(Decimal(rep.data['district_expenses']), Decimal('120.00'))
+        self.assertEqual(Decimal(rep.data['total_inflow']), Decimal('1350.00'))
+        self.assertEqual(Decimal(str(rep.data['total_expenses'])), Decimal('120.00'))
+        self.assertEqual(len(rep.data['district_incomes_list']), 1)
+        self.assertEqual(len(rep.data['district_expenses_list']), 1)
+
+        excel_bytes = export_period_report(rep.data)
+        self.assertTrue(len(excel_bytes) > 0)

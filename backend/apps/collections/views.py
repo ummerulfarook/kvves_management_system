@@ -14,11 +14,16 @@ class DailyEntryListCreateView(generics.ListCreateAPIView):
     permission_classes = [IsAuthenticated, IsAdminOrStaffOrReadOnly]
     serializer_class = DailyEntrySerializer
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
-    search_fields = ['description', 'member__full_name', 'member__member_no']
+    search_fields = [
+        'description', 'receipt_no', 'member__full_name', 'member__member_no',
+        'chit_payment__enrollment__non_member_name', 'curry_payment__participant__participant_name',
+    ]
     ordering_fields = ['date', 'amount', 'created_at']
 
     def get_queryset(self):
-        qs = DailyEntry.objects.select_related('member', 'recorded_by').all()
+        qs = DailyEntry.objects.select_related(
+            'member', 'recorded_by', 'chit_payment__enrollment', 'curry_payment__participant'
+        ).all()
 
         # Filter by date range
         date_param = self.request.query_params.get('date')
@@ -394,8 +399,10 @@ class DailySummaryView(APIView):
 
     def get(self, request):
         from decimal import Decimal
+        from apps.activities.models import DistrictTransaction
         qs = DailyEntry.objects.all()
         oi_qs = OtherIncome.objects.filter(is_voided=False)
+        dt_qs = DistrictTransaction.objects.all()
 
         # Filter by date, month, year
         date_param = request.query_params.get('date')
@@ -404,6 +411,7 @@ class DailySummaryView(APIView):
                 date_param = date_param.split('T')[0]
             qs = qs.filter(date=date_param)
             oi_qs = oi_qs.filter(date=date_param)
+            dt_qs = dt_qs.filter(date=date_param)
 
         month_param = request.query_params.get('month')
         if month_param:
@@ -411,6 +419,7 @@ class DailySummaryView(APIView):
                 parts = month_param.split('-')
                 qs = qs.filter(date__year=int(parts[0]), date__month=int(parts[1]))
                 oi_qs = oi_qs.filter(date__year=int(parts[0]), date__month=int(parts[1]))
+                dt_qs = dt_qs.filter(date__year=int(parts[0]), date__month=int(parts[1]))
             except (ValueError, IndexError):
                 pass
 
@@ -419,18 +428,25 @@ class DailySummaryView(APIView):
             try:
                 qs = qs.filter(date__year=int(year_param))
                 oi_qs = oi_qs.filter(date__year=int(year_param))
+                dt_qs = dt_qs.filter(date__year=int(year_param))
             except ValueError:
                 pass
 
         daily_income = qs.filter(entry_type='income').aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
-        expense = qs.filter(entry_type='expense').aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        daily_expense = qs.filter(entry_type='expense').aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
         other_income_total = oi_qs.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
         other_income_count = oi_qs.count()
+
+        district_income_total = dt_qs.filter(transaction_type='income').aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        district_income_count = dt_qs.filter(transaction_type='income').count()
+        district_expense_total = dt_qs.filter(transaction_type='expense').aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        district_expense_count = dt_qs.filter(transaction_type='expense').count()
 
         welfare_total = qs.filter(entry_type='income', category='welfare_payment').aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
         loan_total = qs.filter(entry_type='income', category='loan_emi').aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
 
-        income = daily_income + other_income_total
+        income = daily_income + other_income_total + district_income_total
+        expense = daily_expense + district_expense_total
         profit_loss = income - expense
 
         categories_list = [
@@ -456,6 +472,20 @@ class DailySummaryView(APIView):
                     'total': other_income_total,
                 })
 
+        if district_income_total > Decimal('0.00'):
+            categories_list.append({
+                'category': 'district_tcr_commission',
+                'entry_type': 'income',
+                'total': district_income_total,
+            })
+
+        if district_expense_total > Decimal('0.00'):
+            categories_list.append({
+                'category': 'district_tcr_expense',
+                'entry_type': 'expense',
+                'total': district_expense_total,
+            })
+
         categories_list.sort(key=lambda x: x['total'], reverse=True)
 
         return Response({
@@ -466,6 +496,10 @@ class DailySummaryView(APIView):
             'loan_total': str(loan_total),
             'other_income_total': str(other_income_total),
             'other_income_count': other_income_count,
+            'district_income_total': str(district_income_total),
+            'district_income_count': district_income_count,
+            'district_expense_total': str(district_expense_total),
+            'district_expense_count': district_expense_count,
             'categories': [
                 {
                     'category': c['category'],

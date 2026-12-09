@@ -1,15 +1,17 @@
 import { useEffect, useState, useCallback } from 'react'
 import {
   Card, Button, Modal, Form, Input, Select, DatePicker, Space, Tag, Typography,
-  Table, Statistic, Row, Col, message, Popconfirm, Tooltip, Divider, InputNumber, Tabs
+  Table, Statistic, Row, Col, message, Popconfirm, Tooltip, Divider, InputNumber, Tabs,
+  Radio, AutoComplete
 } from 'antd'
 import {
   PlusOutlined, EditOutlined, DeleteOutlined, ApartmentOutlined,
   CheckCircleOutlined, ClockCircleOutlined, ExclamationCircleOutlined, CloseCircleOutlined,
-  BookOutlined
+  BookOutlined, DollarOutlined, SearchOutlined
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import * as districtApi from '../../api/district'
+import * as membersApi from '../../api/members'
 import { formatCurrency, formatDate } from '../../utils/formatters'
 import usePermissions from '../../hooks/usePermissions'
 
@@ -62,6 +64,35 @@ const DistrictPage = () => {
   const [filterSchemeStatus, setFilterSchemeStatus] = useState('')
   const [schemeForm] = Form.useForm()
 
+  // District Income / Commission & Expenses (Ledger) states
+  const [transactions, setTransactions] = useState([])
+  const [txTotals, setTxTotals] = useState({ total_income: 0, total_expense: 0, net_balance: 0 })
+  const [txLoading, setTxLoading] = useState(false)
+  const [txModalOpen, setTxModalOpen] = useState(false)
+  const [editingTx, setEditingTx] = useState(null)
+  const [txSubmitting, setTxSubmitting] = useState(false)
+  const [txTypeFilter, setTxTypeFilter] = useState('')
+  const [txSearch, setTxSearch] = useState('')
+  const [txFormType, setTxFormType] = useState('income')
+  const [txPayerType, setTxPayerType] = useState('member')
+  const [txForm] = Form.useForm()
+  const [members, setMembers] = useState([])
+  const [membersLoading, setMembersLoading] = useState(false)
+
+  const txHeadingSuggestions = txFormType === 'income'
+    ? [
+        { value: 'District Welfare Commission — TCR' },
+        { value: 'District Scheme Collection Commission' },
+        { value: 'District Level Welfare Fee / Share' },
+        { value: 'Unit Service Commission from District' },
+      ]
+    : [
+        { value: 'Remittance to TCR District Office' },
+        { value: 'District Meeting / Travel Expense' },
+        { value: 'District Collection Staff Allowance' },
+        { value: 'Courier / Stationery for District Work' },
+      ]
+
   // Load Activities
   const loadActivities = useCallback(async () => {
     setActivitiesLoading(true)
@@ -91,6 +122,36 @@ const DistrictPage = () => {
     setSchemesLoading(false)
   }, [filterSchemeStatus])
 
+  // Load Members for select
+  const loadMembersForSelect = useCallback(async (search = '') => {
+    setMembersLoading(true)
+    try {
+      const res = await membersApi.getMembers({ search, page_size: 100 })
+      setMembers(res.data.results || res.data)
+    } catch (_) {}
+    setMembersLoading(false)
+  }, [])
+
+  // Load District Commission / Income & Expenses
+  const loadTransactions = useCallback(async () => {
+    setTxLoading(true)
+    try {
+      const params = {}
+      if (txTypeFilter) params.transaction_type = txTypeFilter
+      if (txSearch && txSearch.trim()) params.search = txSearch.trim()
+      const res = await districtApi.getDistrictTransactions(params)
+      setTransactions(res.data.results || [])
+      setTxTotals({
+        total_income: parseFloat(res.data.total_income || 0) || 0,
+        total_expense: parseFloat(res.data.total_expense || 0) || 0,
+        net_balance: parseFloat(res.data.net_balance || 0) || 0,
+      })
+    } catch {
+      message.error('Failed to load district income/expense records.')
+    }
+    setTxLoading(false)
+  }, [txTypeFilter, txSearch])
+
   useEffect(() => {
     loadActivities()
   }, [loadActivities])
@@ -98,6 +159,10 @@ const DistrictPage = () => {
   useEffect(() => {
     loadSchemes()
   }, [loadSchemes])
+
+  useEffect(() => {
+    loadTransactions()
+  }, [loadTransactions])
 
   // Activity Handlers
   const handleOpenCreateActivity = () => {
@@ -198,6 +263,180 @@ const DistrictPage = () => {
     }
     setSchemeSubmitting(false)
   }
+
+  // District Income / Expense Handlers
+  const handleOpenCreateTx = (defaultType = 'income') => {
+    setEditingTx(null)
+    setTxFormType(defaultType)
+    setTxPayerType('member')
+    if (members.length === 0) loadMembersForSelect('')
+    txForm.resetFields()
+    txForm.setFieldsValue({
+      transaction_type: defaultType,
+      date: dayjs(),
+      payment_mode: 'cash',
+    })
+    setTxModalOpen(true)
+  }
+
+  const handleOpenEditTx = (row) => {
+    setEditingTx(row)
+    const tType = row.transaction_type || 'income'
+    const pType = row.payer_type || 'other'
+    setTxFormType(tType)
+    setTxPayerType(pType)
+    if (pType === 'member' && members.length === 0) loadMembersForSelect('')
+    txForm.setFieldsValue({
+      ...row,
+      date: row.date ? dayjs(row.date) : dayjs(),
+      amount: parseFloat(row.amount || 0),
+      member: row.member || undefined,
+      district_scheme: row.district_scheme || undefined,
+    })
+    setTxModalOpen(true)
+  }
+
+  const handleDeleteTx = async (id) => {
+    try {
+      await districtApi.deleteDistrictTransaction(id)
+      message.success('District transaction deleted.')
+      loadTransactions()
+    } catch {
+      message.error('Failed to delete district transaction.')
+    }
+  }
+
+  const handleTxSubmit = async (values) => {
+    setTxSubmitting(true)
+    try {
+      const payload = {
+        date: values.date ? values.date.format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD'),
+        transaction_type: txFormType,
+        heading: values.heading,
+        payer_type: txPayerType,
+        member: txPayerType === 'member' ? values.member : null,
+        party_name: txPayerType === 'member' ? '' : (values.party_name || ''),
+        district_scheme: values.district_scheme || null,
+        description: values.description || '',
+        amount: values.amount,
+        payment_mode: values.payment_mode || 'cash',
+        receipt_no: values.receipt_no || '',
+        remarks: values.remarks || '',
+      }
+      if (editingTx) {
+        await districtApi.updateDistrictTransaction(editingTx.id, payload)
+        message.success('District transaction updated.')
+      } else {
+        await districtApi.createDistrictTransaction(payload)
+        message.success('District transaction recorded.')
+      }
+      setTxModalOpen(false)
+      loadTransactions()
+    } catch (err) {
+      const d = err?.response?.data
+      message.error(d?.message || d?.heading?.[0] || d?.amount?.[0] || d?.member?.[0] || d?.party_name?.[0] || 'Failed to save transaction.')
+    }
+    setTxSubmitting(false)
+  }
+
+  const txColumns = [
+    {
+      title: 'Date',
+      dataIndex: 'date',
+      key: 'date',
+      render: (v) => formatDate(v),
+      sorter: (a, b) => (a.date || '').localeCompare(b.date || ''),
+    },
+    {
+      title: 'Type',
+      dataIndex: 'transaction_type',
+      key: 'transaction_type',
+      render: (v) => (
+        <Tag color={v === 'income' ? 'success' : 'error'}>
+          {v === 'income' ? 'INCOME / COMM.' : 'EXPENSE'}
+        </Tag>
+      ),
+    },
+    {
+      title: 'Heading (Source / Paid To)',
+      key: 'heading',
+      render: (_, row) => (
+        <div>
+          <Text strong>{row.heading}</Text>
+          {row.scheme_name && (
+            <div><Tag color="blue" style={{ fontSize: 10 }}>{row.scheme_name}</Tag></div>
+          )}
+          {row.description && (
+            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 2 }}>{row.description}</div>
+          )}
+        </div>
+      ),
+    },
+    {
+      title: 'Name / Payer / Payee',
+      key: 'party_name',
+      render: (_, row) => (
+        <div>
+          <Text strong>{row.party_name || '—'}</Text>
+          <div>
+            {row.payer_type === 'member' ? (
+              <Tag color="blue" style={{ fontSize: 10 }}>Member {row.member_no ? `(${row.member_no})` : ''}</Tag>
+            ) : row.payer_type === 'non_member' ? (
+              <Tag color="orange" style={{ fontSize: 10 }}>Non-Member</Tag>
+            ) : (
+              <Tag color="default" style={{ fontSize: 10 }}>District / Unit</Tag>
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: 'Mode / Receipt',
+      key: 'mode',
+      render: (_, row) => (
+        <div>
+          <Tag color="cyan" style={{ textTransform: 'capitalize' }}>{(row.payment_mode || 'cash').replace(/_/g, ' ')}</Tag>
+          {row.receipt_no && <div style={{ fontSize: 11, color: '#64748b' }}>Ref: {row.receipt_no}</div>}
+        </div>
+      ),
+    },
+    {
+      title: 'Amount',
+      dataIndex: 'amount',
+      align: 'right',
+      render: (v, row) => (
+        <Text strong style={{ color: row.transaction_type === 'income' ? '#16a34a' : '#dc2626' }}>
+          {row.transaction_type === 'income' ? '+' : '-'} {formatCurrency(v)}
+        </Text>
+      ),
+    },
+    {
+      title: 'Recorded By',
+      dataIndex: 'created_by_name',
+      render: (v) => v || 'Staff',
+    },
+    {
+      title: 'Actions',
+      key: 'actions',
+      render: (_, row) => canWrite ? (
+        <Space>
+          <Tooltip title="Edit">
+            <Button type="text" size="small" icon={<EditOutlined />} onClick={() => handleOpenEditTx(row)} style={{ color: '#2563eb' }} />
+          </Tooltip>
+          <Popconfirm
+            title="Delete this district transaction?"
+            onConfirm={() => handleDeleteTx(row.id)}
+            okText="Delete"
+            okButtonProps={{ danger: true }}
+          >
+            <Tooltip title="Delete">
+              <Button type="text" size="small" icon={<DeleteOutlined />} style={{ color: '#dc2626' }} />
+            </Tooltip>
+          </Popconfirm>
+        </Space>
+      ) : null,
+    },
+  ]
 
   // Activity columns
   const activityColumns = [
@@ -379,13 +618,27 @@ const DistrictPage = () => {
             >
               Add Activity
             </Button>
-          ) : (
+          ) : activeTab === 'schemes' ? (
             <Button
               type="primary" icon={<PlusOutlined />} onClick={handleOpenCreateScheme}
               style={{ background: 'linear-gradient(135deg, #1e40af 0%, #3b82f6 100%)', border: 'none' }}
             >
               Add Scheme
             </Button>
+          ) : (
+            <Space>
+              <Button
+                type="primary" icon={<PlusOutlined />} onClick={() => handleOpenCreateTx('income')}
+                style={{ background: '#16a34a', borderColor: '#16a34a' }}
+              >
+                Add Commission / Income
+              </Button>
+              <Button
+                type="primary" danger icon={<PlusOutlined />} onClick={() => handleOpenCreateTx('expense')}
+              >
+                Add District Expense
+              </Button>
+            </Space>
           )
         )}
       </div>
@@ -536,6 +789,86 @@ const DistrictPage = () => {
             />
           </Card>
         </Tabs.TabPane>
+
+        {/* TAB 3: DISTRICT INCOME / COMMISSION & EXPENSES */}
+        <Tabs.TabPane tab="District Income & Expenses" key="ledger">
+          <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
+            <Col xs={24} sm={8}>
+              <Card bodyStyle={{ padding: 20 }} style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 10 }}>
+                <Statistic
+                  title={<Text style={{ color: '#16a34a', fontWeight: 600 }}>District Commission / Income</Text>}
+                  value={txTotals.total_income}
+                  prefix="₹"
+                  valueStyle={{ color: '#16a34a', fontWeight: 700 }}
+                  formatter={(v) => v.toLocaleString('en-IN')}
+                />
+              </Card>
+            </Col>
+            <Col xs={24} sm={8}>
+              <Card bodyStyle={{ padding: 20 }} style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 10 }}>
+                <Statistic
+                  title={<Text style={{ color: '#dc2626', fontWeight: 600 }}>District Expenses</Text>}
+                  value={txTotals.total_expense}
+                  prefix="₹"
+                  valueStyle={{ color: '#dc2626', fontWeight: 700 }}
+                  formatter={(v) => v.toLocaleString('en-IN')}
+                />
+              </Card>
+            </Col>
+            <Col xs={24} sm={8}>
+              <Card bodyStyle={{ padding: 20 }} style={{
+                background: txTotals.net_balance >= 0 ? '#eff6ff' : '#fffbeb',
+                border: txTotals.net_balance >= 0 ? '1px solid #bfdbfe' : '1px solid #fde68a',
+                borderRadius: 10,
+              }}>
+                <Statistic
+                  title={<Text style={{ color: txTotals.net_balance >= 0 ? '#2563eb' : '#d97706', fontWeight: 600 }}>Net District Balance</Text>}
+                  value={txTotals.net_balance}
+                  prefix="₹"
+                  valueStyle={{ color: txTotals.net_balance >= 0 ? '#2563eb' : '#d97706', fontWeight: 700 }}
+                  formatter={(v) => v.toLocaleString('en-IN')}
+                />
+              </Card>
+            </Col>
+          </Row>
+
+          <Card style={{ marginBottom: 16, borderRadius: 10 }}>
+            <Space wrap size={12}>
+              <Text strong>Filter Ledger:</Text>
+              <Select
+                placeholder="Type (All)"
+                allowClear
+                style={{ width: 180 }}
+                value={txTypeFilter || undefined}
+                onChange={(v) => setTxTypeFilter(v || '')}
+              >
+                <Option value="income">Income / Commission</Option>
+                <Option value="expense">Expense</Option>
+              </Select>
+              <Input.Search
+                placeholder="Search heading, name, description..."
+                allowClear
+                value={txSearch}
+                onChange={(e) => setTxSearch(e.target.value)}
+                onSearch={loadTransactions}
+                style={{ width: 260 }}
+              />
+              <Button icon={<SearchOutlined />} onClick={loadTransactions}>Refresh</Button>
+            </Space>
+          </Card>
+
+          <Card style={{ borderRadius: 10 }}>
+            <Table
+              dataSource={transactions}
+              columns={txColumns}
+              rowKey="id"
+              loading={txLoading}
+              pagination={{ pageSize: 15 }}
+              scroll={{ x: true }}
+              locale={{ emptyText: 'No district income or expense records found.' }}
+            />
+          </Card>
+        </Tabs.TabPane>
       </Tabs>
 
       {/* Activity Create / Edit Modal */}
@@ -682,6 +1015,175 @@ const DistrictPage = () => {
               <Button onClick={() => setSchemeModalOpen(false)}>Cancel</Button>
               <Button type="primary" htmlType="submit" loading={schemeSubmitting}>
                 {editingScheme ? 'Save Changes' : 'Publish Scheme'}
+              </Button>
+            </Space>
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      {/* District Income / Expense Modal */}
+      <Modal
+        title={
+          <Space>
+            <DollarOutlined style={{ color: txFormType === 'income' ? '#16a34a' : '#dc2626' }} />
+            {editingTx ? 'Edit District Income / Expense' : 'Record District (TCR) Income / Expense'}
+          </Space>
+        }
+        open={txModalOpen}
+        onCancel={() => setTxModalOpen(false)}
+        footer={null}
+        width={650}
+        destroyOnClose
+      >
+        <Form
+          form={txForm}
+          layout="vertical"
+          onFinish={handleTxSubmit}
+          style={{ marginTop: 12 }}
+        >
+          <Row gutter={16}>
+            <Col xs={24} md={12}>
+              <Form.Item label="Transaction Type" required>
+                <Radio.Group
+                  value={txFormType}
+                  onChange={(e) => {
+                    setTxFormType(e.target.value)
+                    txForm.setFieldsValue({ transaction_type: e.target.value })
+                  }}
+                >
+                  <Radio.Button value="income">Income / Commission</Radio.Button>
+                  <Radio.Button value="expense">Expense</Radio.Button>
+                </Radio.Group>
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item label="Date" name="date" rules={[{ required: true, message: 'Select date' }]}>
+                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+              </Form.Item>
+            </Col>
+
+            <Col xs={24}>
+              <Form.Item
+                label={txFormType === 'income' ? 'Heading / Income Source (From where it comes)' : 'Heading / Expense Destination (To where it goes)'}
+                name="heading"
+                rules={[{ required: true, whitespace: true, message: 'Please enter a heading' }]}
+              >
+                <AutoComplete
+                  options={txHeadingSuggestions}
+                  placeholder={txFormType === 'income' ? 'e.g. District Welfare Commission — TCR' : 'e.g. Remittance to TCR District Office'}
+                  allowClear
+                  filterOption={(inputValue, option) =>
+                    option.value.toUpperCase().includes(inputValue.toUpperCase())
+                  }
+                />
+              </Form.Item>
+            </Col>
+
+            <Col xs={24}>
+              <Form.Item label={txFormType === 'income' ? 'Paid By / Member Type' : 'Paid To / Party Type'} required>
+                <Radio.Group
+                  value={txPayerType}
+                  onChange={(e) => {
+                    setTxPayerType(e.target.value)
+                    txForm.setFieldsValue({ member: undefined, party_name: '' })
+                  }}
+                >
+                  <Radio value="member">Member</Radio>
+                  <Radio value="non_member">Non-Member</Radio>
+                  <Radio value="other">Unit / District / Office</Radio>
+                </Radio.Group>
+              </Form.Item>
+            </Col>
+
+            {txPayerType === 'member' ? (
+              <Col xs={24} md={12}>
+                <Form.Item label="Select Member" name="member" rules={[{ required: true, message: 'Select member' }]}>
+                  <Select
+                    showSearch
+                    loading={membersLoading}
+                    filterOption={false}
+                    onSearch={loadMembersForSelect}
+                    onFocus={() => members.length === 0 && loadMembersForSelect('')}
+                    placeholder="Search member by name or number..."
+                  >
+                    {members.map((m) => (
+                      <Option key={m.id} value={m.id}>{m.full_name} ({m.member_no})</Option>
+                    ))}
+                  </Select>
+                </Form.Item>
+              </Col>
+            ) : (
+              <Col xs={24} md={12}>
+                <Form.Item
+                  label={txPayerType === 'non_member' ? 'Person Name (Non-Member)' : 'Name / Office / Payee (optional)'}
+                  name="party_name"
+                  rules={txPayerType === 'non_member' ? [{ required: true, whitespace: true, message: 'Enter person name' }] : []}
+                >
+                  <Input placeholder={txPayerType === 'non_member' ? 'Enter full name...' : 'e.g. TCR District Committee'} />
+                </Form.Item>
+              </Col>
+            )}
+
+            <Col xs={24} md={12}>
+              <Form.Item label="District Scheme (optional)" name="district_scheme">
+                <Select allowClear placeholder="Link to a district scheme">
+                  {schemes.map((s) => (
+                    <Option key={s.id} value={s.id}>{s.name} {s.scheme_code ? `(${s.scheme_code})` : ''}</Option>
+                  ))}
+                </Select>
+              </Form.Item>
+            </Col>
+
+            <Col xs={24} md={8}>
+              <Form.Item
+                label="Amount (₹)"
+                name="amount"
+                rules={[
+                  { required: true, message: 'Enter amount' },
+                  {
+                    validator: (_, val) =>
+                      val && parseFloat(val) > 0
+                        ? Promise.resolve()
+                        : Promise.reject(new Error('Amount must be greater than 0')),
+                  },
+                ]}
+              >
+                <InputNumber min={0.01} step={1} style={{ width: '100%' }} prefix="₹" placeholder="0.00" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={8}>
+              <Form.Item label="Payment Mode" name="payment_mode" rules={[{ required: true }]}>
+                <Select>
+                  <Option value="cash">Cash</Option>
+                  <Option value="bank_transfer">Bank Transfer</Option>
+                  <Option value="upi">UPI</Option>
+                  <Option value="cheque">Cheque</Option>
+                </Select>
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={8}>
+              <Form.Item label="Receipt / Voucher No" name="receipt_no">
+                <Input placeholder="Optional ref no" />
+              </Form.Item>
+            </Col>
+
+            <Col xs={24}>
+              <Form.Item label="Description" name="description">
+                <TextArea rows={2} placeholder="Details about commission / welfare payment / expense..." />
+              </Form.Item>
+            </Col>
+            <Col xs={24}>
+              <Form.Item label="Remarks (optional)" name="remarks">
+                <Input placeholder="Additional notes..." />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Divider style={{ margin: '8px 0 16px' }} />
+          <Form.Item>
+            <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+              <Button onClick={() => setTxModalOpen(false)}>Cancel</Button>
+              <Button type="primary" htmlType="submit" loading={txSubmitting}>
+                {editingTx ? 'Save Changes' : 'Record Transaction'}
               </Button>
             </Space>
           </Form.Item>

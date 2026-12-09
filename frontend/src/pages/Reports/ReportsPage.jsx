@@ -85,7 +85,7 @@ const PeriodReport = () => {
       }
       const res = await reportsApi.getPeriodReport(params)
       setData(res.data)
-    } catch (_) {}
+    } catch (_) { }
     setLoading(false)
   }, [period, selectedDate, dateRange])
 
@@ -161,7 +161,7 @@ const PeriodReport = () => {
       if ((parseFloat(data.dues_collected || 0) || 0) > 0) {
         extraIncomeRows += `
           <tr>
-            <td style="text-align: center;">8</td>
+            <td style="text-align: center;">9</td>
             <td>Standard Dues Collected</td>
             <td style="text-align: right;">${(parseFloat(data.dues_collected || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
             <td style="text-align: right; color: #888;">—</td>
@@ -177,10 +177,11 @@ const PeriodReport = () => {
             ? ` (${e.count} vouchers)`
             : ''
           const eCat = e.category_name || (e.category ? e.category.replace(/_/g, ' ') : 'Expense')
+          const expPrefix = e.category === 'district_tcr_expense' ? '' : 'Office Expense: '
           return `
           <tr>
             <td style="text-align: center;">${idx + 1}</td>
-            <td style="padding-left: 20px; text-transform: capitalize;">Office Expense: <strong>${eCat}</strong>${eCount}</td>
+            <td style="padding-left: 20px; text-transform: capitalize;">${expPrefix}<strong>${eCat}</strong>${eCount}</td>
             <td style="text-align: right; color: #888;">—</td>
             <td style="text-align: right;">${eAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
           </tr>
@@ -279,6 +280,12 @@ const PeriodReport = () => {
                   <td style="text-align: right;">${(parseFloat(data.direct_other_incomes || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
                   <td style="text-align: right; color: #888;">—</td>
                 </tr>
+                <tr>
+                  <td style="text-align: center;">8</td>
+                  <td>District (TCR) Commission &amp; Income (${data.district_incomes_count || 0} entries)</td>
+                  <td style="text-align: right;">${(parseFloat(data.district_incomes || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                  <td style="text-align: right; color: #888;">—</td>
+                </tr>
                 <tr class="total-row">
                   <td style="text-align: center;">—</td>
                   <td>TOTAL RECEIPTS &amp; INCOME (ആകെ വരവ്)</td>
@@ -354,45 +361,49 @@ const PeriodReport = () => {
             <div class="meta-grid">
               <div><strong>Report Period:</strong> ${data.label} (${data.start} to ${data.end})</div>
               <div><strong>Generated On:</strong> ${dateLabel}</div>
-              <div><strong>Total Inflow:</strong> ₹${totalIncome.toLocaleString('en-IN', {minimumFractionDigits: 2})}</div>
+              <div><strong>Total Inflow:</strong> ₹${totalIncome.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
             </div>
             
             <div class="summary-grid">
               <div class="summary-card">
                 <div class="label">Total Inflow</div>
-                <div class="value">₹${totalIncome.toLocaleString('en-IN', {minimumFractionDigits: 2})}</div>
+                <div class="value">₹${totalIncome.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
               </div>
               <div class="summary-card">
                 <div class="label">Welfare Collections</div>
-                <div class="value">₹${(parseFloat(data.welfare_collections || 0) || 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</div>
+                <div class="value">₹${(parseFloat(data.welfare_collections || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
               </div>
               <div class="summary-card">
                 <div class="label">Loan Repayments</div>
-                <div class="value">₹${(parseFloat(data.loan_repayments || 0) || 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</div>
+                <div class="value">₹${(parseFloat(data.loan_repayments || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
               </div>
               <div class="summary-card">
                 <div class="label">Masavari Collections</div>
-                <div class="value">₹${(parseFloat(data.masavari_collected || 0) || 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</div>
+                <div class="value">₹${(parseFloat(data.masavari_collected || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
               </div>
               <div class="summary-card">
                 <div class="label">Registration Fees</div>
-                <div class="value">₹${(parseFloat(data.deposits_made || 0) || 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</div>
+                <div class="value">₹${(parseFloat(data.deposits_made || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
               </div>
               <div class="summary-card">
                 <div class="label">Other Profits</div>
-                <div class="value">₹${(parseFloat(data.other_incomes || 0) || 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</div>
+                <div class="value">₹${(parseFloat(data.other_incomes || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
               </div>
               <div class="summary-card">
                 <div class="label">Other Income / Old Repayments</div>
-                <div class="value">₹${(parseFloat(data.direct_other_incomes || 0) || 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}</div>
+                <div class="value">₹${(parseFloat(data.direct_other_incomes || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
+              </div>
+              <div class="summary-card">
+                <div class="label">District (TCR) Commission</div>
+                <div class="value">₹${(parseFloat(data.district_incomes || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
               </div>
               <div class="summary-card">
                 <div class="label">Total Expenses</div>
-                <div class="value">₹${totalExpenses.toLocaleString('en-IN', {minimumFractionDigits: 2})}</div>
+                <div class="value">₹${totalExpenses.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
               </div>
               <div class="summary-card">
                 <div class="label">Net Balance</div>
-                <div class="value">₹${netBalance.toLocaleString('en-IN', {minimumFractionDigits: 2})}</div>
+                <div class="value">₹${netBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
               </div>
             </div>
       `)
@@ -563,6 +574,37 @@ const PeriodReport = () => {
         `)
       }
 
+      if (data.district_incomes_list && data.district_incomes_list.length > 0) {
+        printWindow.document.write(`
+          <h2>7b. District (TCR) Commission &amp; Income (${data.district_incomes_list.length})</h2>
+          <table>
+            <thead>
+              <tr><th>#</th><th>Heading (Source)</th><th>Name / Party</th><th>Scheme</th><th>Description</th><th>Mode</th><th>Receipt No</th><th style="text-align: right;">Amount (₹)</th><th>Date</th></tr>
+            </thead>
+            <tbody>
+              ${data.district_incomes_list.map((dt, idx) => `
+                <tr>
+                  <td style="text-align: center;">${idx + 1}</td>
+                  <td><strong>${dt.heading || '—'}</strong></td>
+                  <td>${dt.party_name || '—'}${dt.member_no ? ` (${dt.member_no})` : ''}</td>
+                  <td>${dt.scheme_name || '—'}</td>
+                  <td>${dt.description || '—'}</td>
+                  <td style="text-transform: capitalize;">${(dt.payment_mode || 'cash').replace(/_/g, ' ')}</td>
+                  <td>${dt.receipt_no || '—'}</td>
+                  <td style="text-align: right;">${(parseFloat(dt.amount || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                  <td>${dt.date}</td>
+                </tr>
+              `).join('')}
+              <tr style="background-color: #f8fafc; font-weight: bold;">
+                <td colspan="7" style="text-align: right;">Subtotal — District (TCR) Commission &amp; Income</td>
+                <td style="text-align: right;">₹${(parseFloat(data.district_incomes || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                <td></td>
+              </tr>
+            </tbody>
+          </table>
+        `)
+      }
+
       if (data.other_incomes_list && data.other_incomes_list.length > 0) {
         printWindow.document.write(`
           <h2>7. Other Profits &amp; Surcharges Collected (${data.other_incomes_list.length})</h2>
@@ -687,6 +729,14 @@ const PeriodReport = () => {
       icon: <DollarOutlined />,
       color: '#0d9488',
       bg: '#f0fdfa',
+    },
+    {
+      label: 'District (TCR) Commission',
+      value: formatCurrency(data.district_incomes || 0),
+      sub: `${data.district_incomes_count || 0} entries`,
+      icon: <DollarOutlined />,
+      color: '#1e40af',
+      bg: '#eff6ff',
     },
     {
       label: 'New Members',
@@ -853,246 +903,297 @@ const PeriodReport = () => {
               ))}
             </Row>
 
-          {/* New Members Table */}
-          {data.new_members_list && data.new_members_list.length > 0 && (
-            <Card
-              title={
-                <Space>
-                  <TeamOutlined style={{ color: '#16a34a' }} />
-                  <Text style={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>
-                    New Members Joined ({data.new_members})
-                  </Text>
-                </Space>
-              }
-              style={{ marginBottom: 20 }}
-            >
-              <Table
-                dataSource={data.new_members_list}
-                rowKey="id"
-                size="small"
-                pagination={false}
-                scroll={{ x: true }}
-                columns={[
-                  { title: 'Member No', dataIndex: 'member_no', render: (v) => <Text style={{ color: '#2563eb', fontWeight: 600 }}>{v}</Text> },
-                  { title: 'Name', dataIndex: 'full_name' },
-                  { title: 'Joining Date', dataIndex: 'joining_date', render: (v) => formatDate(v) },
-                  { title: 'Type', dataIndex: 'membership_type', render: (v) => <StatusBadge status={v} /> },
-                  { title: 'Status', dataIndex: 'status', render: (v) => <StatusBadge status={v} /> },
-                ]}
-              />
-            </Card>
-          )}
+            {/* New Members Table */}
+            {data.new_members_list && data.new_members_list.length > 0 && (
+              <Card
+                title={
+                  <Space>
+                    <TeamOutlined style={{ color: '#16a34a' }} />
+                    <Text style={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>
+                      New Members Joined ({data.new_members})
+                    </Text>
+                  </Space>
+                }
+                style={{ marginBottom: 20 }}
+              >
+                <Table
+                  dataSource={data.new_members_list}
+                  rowKey="id"
+                  size="small"
+                  pagination={false}
+                  scroll={{ x: true }}
+                  columns={[
+                    { title: 'Member No', dataIndex: 'member_no', render: (v) => <Text style={{ color: '#2563eb', fontWeight: 600 }}>{v}</Text> },
+                    { title: 'Name', dataIndex: 'full_name' },
+                    { title: 'Joining Date', dataIndex: 'joining_date', render: (v) => formatDate(v) },
+                    { title: 'Type', dataIndex: 'membership_type', render: (v) => <StatusBadge status={v} /> },
+                    { title: 'Status', dataIndex: 'status', render: (v) => <StatusBadge status={v} /> },
+                  ]}
+                />
+              </Card>
+            )}
 
-          {/* Welfare Collections Table */}
-          {data.welfare_list && data.welfare_list.length > 0 && (
-            <Card title={<Text style={{ fontWeight: 600 }}>Welfare Collections ({data.welfare_list.length})</Text>} style={{ marginBottom: 20 }}>
-              <Table
-                dataSource={data.welfare_list}
-                rowKey="id"
-                size="small"
-                pagination={{ pageSize: 10 }}
-                scroll={{ x: true }}
-                columns={[
-                  { title: 'Member / Non-Member', render: (_, r) => r.enrollment__member__full_name || r.enrollment__non_member_name },
-                  { title: 'Scheme', dataIndex: 'enrollment__chit_group__group_name' },
-                  { title: 'Month #', dataIndex: 'month_number' },
-                  { title: 'Amount', dataIndex: 'amount_paid', render: (v) => formatCurrency(v) },
-                  { title: 'Paid Date', dataIndex: 'paid_date', render: (v) => formatDate(v) },
-                  { title: 'Receipt No', dataIndex: 'receipt_no' },
-                ]}
-              />
-            </Card>
-          )}
+            {/* Welfare Collections Table */}
+            {data.welfare_list && data.welfare_list.length > 0 && (
+              <Card title={<Text style={{ fontWeight: 600 }}>Welfare Collections ({data.welfare_list.length})</Text>} style={{ marginBottom: 20 }}>
+                <Table
+                  dataSource={data.welfare_list}
+                  rowKey="id"
+                  size="small"
+                  pagination={{ pageSize: 10 }}
+                  scroll={{ x: true }}
+                  columns={[
+                    { title: 'Member / Non-Member', render: (_, r) => r.enrollment__member__full_name || r.enrollment__non_member_name },
+                    { title: 'Scheme', dataIndex: 'enrollment__chit_group__group_name' },
+                    { title: 'Month #', dataIndex: 'month_number' },
+                    { title: 'Amount', dataIndex: 'amount_paid', render: (v) => formatCurrency(v) },
+                    { title: 'Paid Date', dataIndex: 'paid_date', render: (v) => formatDate(v) },
+                    { title: 'Receipt No', dataIndex: 'receipt_no' },
+                  ]}
+                />
+              </Card>
+            )}
 
-          {/* Loan Repayments Table */}
-          {data.loan_list && data.loan_list.length > 0 && (
-            <Card title={<Text style={{ fontWeight: 600 }}>Loan Repayments ({data.loan_list.length})</Text>} style={{ marginBottom: 20 }}>
-              <Table
-                dataSource={data.loan_list}
-                rowKey="id"
-                size="small"
-                pagination={{ pageSize: 10 }}
-                scroll={{ x: true }}
-                columns={[
-                  { title: 'Member', dataIndex: 'loan__member__full_name' },
-                  { title: 'Loan No', dataIndex: 'loan__loan_no' },
-                  { title: 'EMI #', dataIndex: 'instalment_no' },
-                  { title: 'Principal Paid', dataIndex: 'principal_paid', render: (v) => formatCurrency(v) },
-                  { title: 'Service Charge', dataIndex: 'interest_paid', render: (v) => formatCurrency(v) },
-                  { title: 'Total Paid', dataIndex: 'amount_paid', render: (v) => formatCurrency(v) },
-                  { title: 'Paid Date', dataIndex: 'paid_date', render: (v) => formatDate(v) },
-                ]}
-              />
-            </Card>
-          )}
+            {/* Loan Repayments Table */}
+            {data.loan_list && data.loan_list.length > 0 && (
+              <Card title={<Text style={{ fontWeight: 600 }}>Loan Repayments ({data.loan_list.length})</Text>} style={{ marginBottom: 20 }}>
+                <Table
+                  dataSource={data.loan_list}
+                  rowKey="id"
+                  size="small"
+                  pagination={{ pageSize: 10 }}
+                  scroll={{ x: true }}
+                  columns={[
+                    { title: 'Member', dataIndex: 'loan__member__full_name' },
+                    { title: 'Loan No', dataIndex: 'loan__loan_no' },
+                    { title: 'EMI #', dataIndex: 'instalment_no' },
+                    { title: 'Principal Paid', dataIndex: 'principal_paid', render: (v) => formatCurrency(v) },
+                    { title: 'Service Charge', dataIndex: 'interest_paid', render: (v) => formatCurrency(v) },
+                    { title: 'Total Paid', dataIndex: 'amount_paid', render: (v) => formatCurrency(v) },
+                    { title: 'Paid Date', dataIndex: 'paid_date', render: (v) => formatDate(v) },
+                  ]}
+                />
+              </Card>
+            )}
 
-          {/* Masavari Payments Table */}
-          {data.masavari_list && data.masavari_list.length > 0 && (
-            <Card title={<Text style={{ fontWeight: 600 }}>Masavari Payments ({data.masavari_list.length})</Text>} style={{ marginBottom: 20 }}>
-              <Table
-                dataSource={data.masavari_list}
-                rowKey="id"
-                size="small"
-                pagination={{ pageSize: 10 }}
-                scroll={{ x: true }}
-                columns={[
-                  { title: 'Member', render: (_, r) => `${r.member__full_name} (${r.member__member_no})` },
-                  { title: 'Period', render: (_, r) => `Month ${r.month}/${r.year}` },
-                  { title: 'Amount', dataIndex: 'amount', render: (v) => formatCurrency(v) },
-                  { title: 'Paid Date', dataIndex: 'paid_date', render: (v) => formatDate(v) },
-                  { title: 'Receipt No', dataIndex: 'receipt_no' },
-                ]}
-              />
-            </Card>
-          )}
+            {/* Masavari Payments Table */}
+            {data.masavari_list && data.masavari_list.length > 0 && (
+              <Card title={<Text style={{ fontWeight: 600 }}>Masavari Payments ({data.masavari_list.length})</Text>} style={{ marginBottom: 20 }}>
+                <Table
+                  dataSource={data.masavari_list}
+                  rowKey="id"
+                  size="small"
+                  pagination={{ pageSize: 10 }}
+                  scroll={{ x: true }}
+                  columns={[
+                    { title: 'Member', render: (_, r) => `${r.member__full_name} (${r.member__member_no})` },
+                    { title: 'Period', render: (_, r) => `Month ${r.month}/${r.year}` },
+                    { title: 'Amount', dataIndex: 'amount', render: (v) => formatCurrency(v) },
+                    { title: 'Paid Date', dataIndex: 'paid_date', render: (v) => formatDate(v) },
+                    { title: 'Receipt No', dataIndex: 'receipt_no' },
+                  ]}
+                />
+              </Card>
+            )}
 
-          {/* Welfare Winners & Profits Table */}
-          {data.welfare_winners_list && data.welfare_winners_list.length > 0 && (
-            <Card title={<Text style={{ fontWeight: 600 }}>Welfare Winner Drawings &amp; Profits ({data.welfare_winners_list.length})</Text>} style={{ marginBottom: 20 }}>
-              <Table
-                dataSource={data.welfare_winners_list}
-                rowKey="id"
-                size="small"
-                pagination={{ pageSize: 10 }}
-                scroll={{ x: true }}
-                columns={[
-                  { title: 'Winner Recipient', render: (_, r) => r.member__full_name || r.non_member_name },
-                  { title: 'Scheme', dataIndex: 'chit_group__group_name' },
-                  { title: 'Ticket #', dataIndex: 'ticket_number' },
-                  { title: 'Prize Amount', dataIndex: 'prize_amount', render: (v) => formatCurrency(v) },
-                  { title: 'Surcharge (Firm Profit)', dataIndex: 'surcharge_amount', render: (v) => formatCurrency(v) },
-                  { title: 'Grace Period Reduction', dataIndex: 'reduction_amount', render: (v) => formatCurrency(v) },
-                  { title: 'Draw Date', dataIndex: 'prize_date', render: (v) => formatDate(v) },
-                  { title: 'Payout Date', dataIndex: 'received_date', render: (v) => v ? formatDate(v) : <Tag color="warning">Pending</Tag> },
-                  { 
-                    title: 'Payment Details', 
-                    key: 'payout_details', 
-                    render: (_, r) => r.received_date ? (
-                      <div>
-                        <Tag color="cyan" style={{ textTransform: 'capitalize' }}>
-                          {r.payout_payment_mode ? r.payout_payment_mode.replace('_', ' ') : 'Cash'}
-                        </Tag>
-                        {r.cheque_number && <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>Ref: {r.cheque_number}</div>}
-                      </div>
-                    ) : '—'
-                  },
-                ]}
-              />
-            </Card>
-          )}
+            {/* Welfare Winners & Profits Table */}
+            {data.welfare_winners_list && data.welfare_winners_list.length > 0 && (
+              <Card title={<Text style={{ fontWeight: 600 }}>Welfare Winner Drawings &amp; Profits ({data.welfare_winners_list.length})</Text>} style={{ marginBottom: 20 }}>
+                <Table
+                  dataSource={data.welfare_winners_list}
+                  rowKey="id"
+                  size="small"
+                  pagination={{ pageSize: 10 }}
+                  scroll={{ x: true }}
+                  columns={[
+                    { title: 'Winner Recipient', render: (_, r) => r.member__full_name || r.non_member_name },
+                    { title: 'Scheme', dataIndex: 'chit_group__group_name' },
+                    { title: 'Ticket #', dataIndex: 'ticket_number' },
+                    { title: 'Prize Amount', dataIndex: 'prize_amount', render: (v) => formatCurrency(v) },
+                    { title: 'Surcharge (Firm Profit)', dataIndex: 'surcharge_amount', render: (v) => formatCurrency(v) },
+                    { title: 'Grace Period Reduction', dataIndex: 'reduction_amount', render: (v) => formatCurrency(v) },
+                    { title: 'Draw Date', dataIndex: 'prize_date', render: (v) => formatDate(v) },
+                    { title: 'Payout Date', dataIndex: 'received_date', render: (v) => v ? formatDate(v) : <Tag color="warning">Pending</Tag> },
+                    {
+                      title: 'Payment Details',
+                      key: 'payout_details',
+                      render: (_, r) => r.received_date ? (
+                        <div>
+                          <Tag color="cyan" style={{ textTransform: 'capitalize' }}>
+                            {r.payout_payment_mode ? r.payout_payment_mode.replace('_', ' ') : 'Cash'}
+                          </Tag>
+                          {r.cheque_number && <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>Ref: {r.cheque_number}</div>}
+                        </div>
+                      ) : '—'
+                    },
+                  ]}
+                />
+              </Card>
+            )}
 
-          {/* Other Income / Old Repayments Table */}
-          {data.direct_other_incomes_list && data.direct_other_incomes_list.length > 0 && (
-            <Card
-              title={
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                  <Text style={{ fontWeight: 600 }}>Other Income / Old Repayments ({data.direct_other_incomes_list.length})</Text>
-                  <Tag color="cyan" style={{ fontSize: 13, padding: '2px 10px' }}>
-                    Subtotal: {formatCurrency(data.direct_other_incomes || 0)}
-                  </Tag>
-                </div>
-              }
-              style={{ marginBottom: 20, borderColor: '#99f6e4' }}
-            >
-              <Table
-                dataSource={data.direct_other_incomes_list}
-                rowKey="id"
-                size="small"
-                pagination={{ pageSize: 10 }}
-                scroll={{ x: true }}
-                columns={[
-                  {
-                    title: 'Payer Name',
-                    key: 'payer_name',
-                    render: (_, r) => (
-                      <div>
-                        <Text strong>{r.payer_name || '—'}</Text>{' '}
-                        <Tag color={r.payer_type === 'member' ? 'blue' : 'default'} style={{ fontSize: 10 }}>
-                          {r.payer_type === 'member' ? (r.member_no || 'Member') : 'Non-Member'}
-                        </Tag>
-                      </div>
-                    ),
-                  },
-                  { title: 'Payment Type / Description', dataIndex: 'description' },
-                  { title: 'Payment Mode', dataIndex: 'payment_mode', render: (v) => <span style={{ textTransform: 'capitalize' }}>{(v || 'cash').replace(/_/g, ' ')}</span> },
-                  { title: 'Receipt No', dataIndex: 'receipt_no', render: (v) => v || '—' },
-                  { title: 'Amount', dataIndex: 'amount', align: 'right', render: (v) => <span style={{ color: '#0d9488', fontWeight: 600 }}>{formatCurrency(v)}</span> },
-                  { title: 'Date', dataIndex: 'date', render: (v) => formatDate(v) },
-                  { title: 'Remarks', dataIndex: 'remarks', render: (v) => v || '—' },
-                ]}
-                summary={() => (
-                  <Table.Summary.Row style={{ background: '#f0fdfa', fontWeight: 700 }}>
-                    <Table.Summary.Cell index={0} colSpan={4}>Subtotal — Other Income / Old Repayments</Table.Summary.Cell>
-                    <Table.Summary.Cell index={4} align="right">
-                      <span style={{ color: '#0f766e' }}>{formatCurrency(data.direct_other_incomes || 0)}</span>
-                    </Table.Summary.Cell>
-                    <Table.Summary.Cell index={5} colSpan={2} />
-                  </Table.Summary.Row>
-                )}
-              />
-            </Card>
-          )}
+            {/* Other Income / Old Repayments Table */}
+            {data.direct_other_incomes_list && data.direct_other_incomes_list.length > 0 && (
+              <Card
+                title={
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <Text style={{ fontWeight: 600 }}>Other Income / Old Repayments ({data.direct_other_incomes_list.length})</Text>
+                    <Tag color="cyan" style={{ fontSize: 13, padding: '2px 10px' }}>
+                      Subtotal: {formatCurrency(data.direct_other_incomes || 0)}
+                    </Tag>
+                  </div>
+                }
+                style={{ marginBottom: 20, borderColor: '#99f6e4' }}
+              >
+                <Table
+                  dataSource={data.direct_other_incomes_list}
+                  rowKey="id"
+                  size="small"
+                  pagination={{ pageSize: 10 }}
+                  scroll={{ x: true }}
+                  columns={[
+                    {
+                      title: 'Payer Name',
+                      key: 'payer_name',
+                      render: (_, r) => (
+                        <div>
+                          <Text strong>{r.payer_name || '—'}</Text>{' '}
+                          <Tag color={r.payer_type === 'member' ? 'blue' : 'default'} style={{ fontSize: 10 }}>
+                            {r.payer_type === 'member' ? (r.member_no || 'Member') : 'Non-Member'}
+                          </Tag>
+                        </div>
+                      ),
+                    },
+                    { title: 'Payment Type / Description', dataIndex: 'description' },
+                    { title: 'Payment Mode', dataIndex: 'payment_mode', render: (v) => <span style={{ textTransform: 'capitalize' }}>{(v || 'cash').replace(/_/g, ' ')}</span> },
+                    { title: 'Receipt No', dataIndex: 'receipt_no', render: (v) => v || '—' },
+                    { title: 'Amount', dataIndex: 'amount', align: 'right', render: (v) => <span style={{ color: '#0d9488', fontWeight: 600 }}>{formatCurrency(v)}</span> },
+                    { title: 'Date', dataIndex: 'date', render: (v) => formatDate(v) },
+                    { title: 'Remarks', dataIndex: 'remarks', render: (v) => v || '—' },
+                  ]}
+                  summary={() => (
+                    <Table.Summary.Row style={{ background: '#f0fdfa', fontWeight: 700 }}>
+                      <Table.Summary.Cell index={0} colSpan={4}>Subtotal — Other Income / Old Repayments</Table.Summary.Cell>
+                      <Table.Summary.Cell index={4} align="right">
+                        <span style={{ color: '#0f766e' }}>{formatCurrency(data.direct_other_incomes || 0)}</span>
+                      </Table.Summary.Cell>
+                      <Table.Summary.Cell index={5} colSpan={2} />
+                    </Table.Summary.Row>
+                  )}
+                />
+              </Card>
+            )}
 
-          {/* Other Profits & Surcharges Table */}
-          {data.other_incomes_list && data.other_incomes_list.length > 0 && (
-            <Card title={<Text style={{ fontWeight: 600 }}>Other Profits &amp; Surcharges ({data.other_incomes_list.length})</Text>} style={{ marginBottom: 20 }}>
-              <Table
-                dataSource={data.other_incomes_list}
-                rowKey="id"
-                size="small"
-                pagination={{ pageSize: 10 }}
-                scroll={{ x: true }}
-                columns={[
-                  { title: 'Recipient', render: (_, r) => r.member__full_name ? `${r.member__full_name} (${r.member__member_no})` : 'Non-Member' },
-                  { title: 'Category', dataIndex: 'category', render: (v) => <span style={{ textTransform: 'capitalize' }}>{v.replace(/_/g, ' ')}</span> },
-                  { title: 'Description/Transaction Details', dataIndex: 'description' },
-                  { title: 'Amount', dataIndex: 'amount', render: (v) => <span style={{ color: '#10b981', fontWeight: 600 }}>{formatCurrency(v)}</span> },
-                  { title: 'Date', dataIndex: 'date', render: (v) => formatDate(v) },
-                  { title: 'Payment Mode', dataIndex: 'payment_mode', render: (v) => <span style={{ textTransform: 'capitalize' }}>{v}</span> },
-                ]}
-              />
-            </Card>
-          )}
+            {/* District (TCR) Commission & Income Table */}
+            {data.district_incomes_list && data.district_incomes_list.length > 0 && (
+              <Card
+                title={
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <Text style={{ fontWeight: 600 }}>District (TCR) Commission &amp; Income ({data.district_incomes_list.length})</Text>
+                    <Tag color="blue" style={{ fontSize: 13, padding: '2px 10px' }}>
+                      Subtotal: {formatCurrency(data.district_incomes || 0)}
+                    </Tag>
+                  </div>
+                }
+                style={{ marginBottom: 20, borderColor: '#bfdbfe' }}
+              >
+                <Table
+                  dataSource={data.district_incomes_list}
+                  rowKey="id"
+                  size="small"
+                  pagination={{ pageSize: 10 }}
+                  scroll={{ x: true }}
+                  columns={[
+                    { title: 'Heading (Income Source)', dataIndex: 'heading', render: (v) => <Text strong>{v}</Text> },
+                    {
+                      title: 'Name / Party',
+                      key: 'party_name',
+                      render: (_, r) => (
+                        <div>
+                          <Text>{r.party_name || '—'}</Text>{' '}
+                          {r.member_no && <Tag color={r.payer_type === 'member' ? 'blue' : 'orange'} style={{ fontSize: 10 }}>{r.member_no}</Tag>}
+                        </div>
+                      ),
+                    },
+                    { title: 'Scheme', dataIndex: 'scheme_name', render: (v) => v || '—' },
+                    { title: 'Description', dataIndex: 'description', render: (v) => v || '—' },
+                    { title: 'Mode', dataIndex: 'payment_mode', render: (v) => <span style={{ textTransform: 'capitalize' }}>{(v || 'cash').replace(/_/g, ' ')}</span> },
+                    { title: 'Receipt No', dataIndex: 'receipt_no', render: (v) => v || '—' },
+                    { title: 'Amount', dataIndex: 'amount', align: 'right', render: (v) => <span style={{ color: '#1e40af', fontWeight: 600 }}>{formatCurrency(v)}</span> },
+                    { title: 'Date', dataIndex: 'date', render: (v) => formatDate(v) },
+                  ]}
+                  summary={() => (
+                    <Table.Summary.Row style={{ background: '#eff6ff', fontWeight: 700 }}>
+                      <Table.Summary.Cell index={0} colSpan={6}>Subtotal — District (TCR) Commission &amp; Income</Table.Summary.Cell>
+                      <Table.Summary.Cell index={6} align="right">
+                        <span style={{ color: '#1e40af' }}>{formatCurrency(data.district_incomes || 0)}</span>
+                      </Table.Summary.Cell>
+                      <Table.Summary.Cell index={7} />
+                    </Table.Summary.Row>
+                  )}
+                />
+              </Card>
+            )}
 
-          {/* Deposits Table */}
-          {data.deposits_list && data.deposits_list.length > 0 && (
-            <Card title={<Text style={{ fontWeight: 600 }}>Registration Fees &amp; Capital Deposits ({data.deposits_list.length})</Text>} style={{ marginBottom: 20 }}>
-              <Table
-                dataSource={data.deposits_list}
-                rowKey="id"
-                size="small"
-                pagination={{ pageSize: 10 }}
-                scroll={{ x: true }}
-                columns={[
-                  { title: 'Member', render: (_, r) => `${r.member__full_name || '—'} (${r.member__member_no || '—'})` },
-                  { title: 'Type', dataIndex: 'deposit_type', render: (v) => v === 'membership_fee' ? 'Registration Fee' : 'Share Capital' },
-                  { title: 'Amount', dataIndex: 'amount', render: (v) => formatCurrency(v) },
-                  { title: 'Date', dataIndex: 'deposit_date', render: (v) => formatDate(v) },
-                  { title: 'Receipt No', dataIndex: 'receipt_no' },
-                ]}
-              />
-            </Card>
-          )}
+            {/* Other Profits & Surcharges Table */}
+            {data.other_incomes_list && data.other_incomes_list.length > 0 && (
+              <Card title={<Text style={{ fontWeight: 600 }}>Other Profits &amp; Surcharges ({data.other_incomes_list.length})</Text>} style={{ marginBottom: 20 }}>
+                <Table
+                  dataSource={data.other_incomes_list}
+                  rowKey="id"
+                  size="small"
+                  pagination={{ pageSize: 10 }}
+                  scroll={{ x: true }}
+                  columns={[
+                    { title: 'Recipient', render: (_, r) => r.member__full_name ? `${r.member__full_name} (${r.member__member_no})` : 'Non-Member' },
+                    { title: 'Category', dataIndex: 'category', render: (v) => <span style={{ textTransform: 'capitalize' }}>{v.replace(/_/g, ' ')}</span> },
+                    { title: 'Description/Transaction Details', dataIndex: 'description' },
+                    { title: 'Amount', dataIndex: 'amount', render: (v) => <span style={{ color: '#10b981', fontWeight: 600 }}>{formatCurrency(v)}</span> },
+                    { title: 'Date', dataIndex: 'date', render: (v) => formatDate(v) },
+                    { title: 'Payment Mode', dataIndex: 'payment_mode', render: (v) => <span style={{ textTransform: 'capitalize' }}>{v}</span> },
+                  ]}
+                />
+              </Card>
+            )}
 
-          {/* Expenses Table */}
-          {data.expenses_list && data.expenses_list.length > 0 && (
-            <Card title={<Text style={{ fontWeight: 600 }}>General Expenses Paid ({data.expenses_list.length})</Text>} style={{ marginBottom: 20 }}>
-              <Table
-                dataSource={data.expenses_list}
-                rowKey="id"
-                size="small"
-                pagination={{ pageSize: 10 }}
-                scroll={{ x: true }}
-                columns={[
-                  { title: 'Category', dataIndex: 'category', render: (v) => <span style={{ textTransform: 'capitalize' }}>{v.replace(/_/g, ' ')}</span> },
-                  { title: 'Description/Voucher Details', dataIndex: 'description' },
-                  { title: 'Amount', dataIndex: 'amount', render: (v) => <span style={{ color: '#ef4444', fontWeight: 600 }}>{formatCurrency(v)}</span> },
-                  { title: 'Date', dataIndex: 'date', render: (v) => formatDate(v) },
-                ]}
-              />
-            </Card>
-          )}
-        </>
+            {/* Deposits Table */}
+            {data.deposits_list && data.deposits_list.length > 0 && (
+              <Card title={<Text style={{ fontWeight: 600 }}>Registration Fees &amp; Capital Deposits ({data.deposits_list.length})</Text>} style={{ marginBottom: 20 }}>
+                <Table
+                  dataSource={data.deposits_list}
+                  rowKey="id"
+                  size="small"
+                  pagination={{ pageSize: 10 }}
+                  scroll={{ x: true }}
+                  columns={[
+                    { title: 'Member', render: (_, r) => `${r.member__full_name || '—'} (${r.member__member_no || '—'})` },
+                    { title: 'Type', dataIndex: 'deposit_type', render: (v) => v === 'membership_fee' ? 'Registration Fee' : 'Share Capital' },
+                    { title: 'Amount', dataIndex: 'amount', render: (v) => formatCurrency(v) },
+                    { title: 'Date', dataIndex: 'deposit_date', render: (v) => formatDate(v) },
+                    { title: 'Receipt No', dataIndex: 'receipt_no' },
+                  ]}
+                />
+              </Card>
+            )}
+
+            {/* Expenses Table */}
+            {data.expenses_list && data.expenses_list.length > 0 && (
+              <Card title={<Text style={{ fontWeight: 600 }}>General Expenses Paid ({data.expenses_list.length})</Text>} style={{ marginBottom: 20 }}>
+                <Table
+                  dataSource={data.expenses_list}
+                  rowKey="id"
+                  size="small"
+                  pagination={{ pageSize: 10 }}
+                  scroll={{ x: true }}
+                  columns={[
+                    { title: 'Category', dataIndex: 'category', render: (v) => <span style={{ textTransform: 'capitalize' }}>{v.replace(/_/g, ' ')}</span> },
+                    { title: 'Description/Voucher Details', dataIndex: 'description' },
+                    { title: 'Amount', dataIndex: 'amount', render: (v) => <span style={{ color: '#ef4444', fontWeight: 600 }}>{formatCurrency(v)}</span> },
+                    { title: 'Date', dataIndex: 'date', render: (v) => formatDate(v) },
+                  ]}
+                />
+              </Card>
+            )}
+          </>
         )
       ) : (
         <div style={{ textAlign: 'center', padding: 60, color: '#9ca3af' }}>
@@ -1273,10 +1374,18 @@ const CooperativeSummaryLedger = ({ data }) => {
                 <td style={{ textAlign: 'right', color: '#94a3b8' }}>—</td>
               </tr>
 
+              {/* District (TCR) Commission & Income */}
+              <tr>
+                <td style={{ textAlign: 'center' }}>8</td>
+                <td>District (TCR) Commission &amp; Income ({data.district_incomes_count || 0} entries)</td>
+                <td style={{ textAlign: 'right' }}>{(parseFloat(data.district_incomes || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                <td style={{ textAlign: 'right', color: '#94a3b8' }}>—</td>
+              </tr>
+
               {/* Dues Collections */}
               {(parseFloat(data.dues_collected || 0) || 0) > 0 && (
                 <tr>
-                  <td style={{ textAlign: 'center' }}>8</td>
+                  <td style={{ textAlign: 'center' }}>9</td>
                   <td>Standard Dues Collected</td>
                   <td style={{ textAlign: 'right' }}>{(parseFloat(data.dues_collected || 0) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
                   <td style={{ textAlign: 'right', color: '#94a3b8' }}>—</td>
@@ -1306,11 +1415,12 @@ const CooperativeSummaryLedger = ({ data }) => {
                     ? ` (${e.count} vouchers)`
                     : ''
                   const eCat = e.category_name || (e.category ? e.category.replace(/_/g, ' ') : 'Expense')
+                  const expPrefix = e.category === 'district_tcr_expense' ? '' : 'Office Expense: '
                   return (
                     <tr key={`exp-${e.category || idx}`}>
                       <td style={{ textAlign: 'center' }}>{idx + 1}</td>
                       <td style={{ paddingLeft: 24, textTransform: 'capitalize' }}>
-                        Office Expense: <strong>{eCat}</strong>{eCount}
+                        {expPrefix}<strong>{eCat}</strong>{eCount}
                       </td>
                       <td style={{ textAlign: 'right', color: '#94a3b8' }}>—</td>
                       <td style={{ textAlign: 'right' }}>{eAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
@@ -1430,11 +1540,10 @@ const WelfareCollectionReport = () => {
     const statusLabel = status === 'all' ? 'All Welfares' : (status.charAt(0).toUpperCase() + status.slice(1))
 
     const rowsHtml = (data.results || []).map((row, idx) => {
-      const statusBadge = `<span style="padding: 2px 6px; border-radius: 4px; font-size: 8.5pt; font-weight: 600; text-transform: uppercase; background: ${
-        row.status === 'active' ? '#dcfce7; color: #166534;' :
+      const statusBadge = `<span style="padding: 2px 6px; border-radius: 4px; font-size: 8.5pt; font-weight: 600; text-transform: uppercase; background: ${row.status === 'active' ? '#dcfce7; color: #166534;' :
         row.status === 'completed' ? '#dbeafe; color: #1e40af;' :
-        row.status === 'upcoming' ? '#fef3c7; color: #92400e;' : '#f1f5f9; color: #475569;'
-      }">${row.status}</span>`
+          row.status === 'upcoming' ? '#fef3c7; color: #92400e;' : '#f1f5f9; color: #475569;'
+        }">${row.status}</span>`
 
       return `
         <tr>
@@ -1903,7 +2012,7 @@ const WelfareReport = ({ chitsSummary }) => {
     try {
       const res = await membersApi.getMembers({ search, page_size: 100 })
       setMembers(res.data.results || res.data)
-    } catch (_) {}
+    } catch (_) { }
     setMembersLoading(false)
   }
 
@@ -1986,7 +2095,7 @@ const WelfareReport = ({ chitsSummary }) => {
       } else if (selectedGroup) {
         params.chit_group = selectedGroup
       }
-      
+
       const res = await reportsApi.getWelfarePaymentsReport(params)
       setResults(res.data.results || [])
 
@@ -2037,10 +2146,10 @@ const WelfareReport = ({ chitsSummary }) => {
       const schemeTitle = groupDetails?.group_name || selectedGroupObj?.group_name || 'All Schemes'
       const schemeNo = groupDetails?.group_no || selectedGroupObj?.group_no || '—'
       const dateLabel = dayjs().format('DD/MM/YYYY hh:mm A')
-      const dateRangeLabel = dateRange && dateRange[0] && dateRange[1] 
-        ? `${dateRange[0].format('DD/MM/YYYY')} to ${dateRange[1].format('DD/MM/YYYY')}` 
+      const dateRangeLabel = dateRange && dateRange[0] && dateRange[1]
+        ? `${dateRange[0].format('DD/MM/YYYY')} to ${dateRange[1].format('DD/MM/YYYY')}`
         : 'All Time'
-      const memberFilterLabel = selectedMember 
+      const memberFilterLabel = selectedMember
         ? (members.find(m => m.id === selectedMember)?.full_name || `Member ID ${selectedMember}`)
         : 'All Members'
       const statusLabel = status === 'all' ? 'All Payments' : (status.charAt(0).toUpperCase() + status.slice(1))
@@ -2050,7 +2159,7 @@ const WelfareReport = ({ chitsSummary }) => {
       doc.setFontSize(14)
       doc.setTextColor(30, 58, 138)
       doc.text('KERALA VYAPARI VYAVASAYI EKOPANA SAMITHI', pageWidth / 2, 40, { align: 'center' })
-      
+
       doc.setFont('helvetica', 'normal')
       doc.setFontSize(10)
       doc.setTextColor(100, 116, 139)
@@ -2194,23 +2303,23 @@ const WelfareReport = ({ chitsSummary }) => {
         const auctionRows = auctionsHistory.map(a => {
           const instAmt = `Rs. ${parseFloat(a.installment_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
           const aDate = a.completed_date ? formatDate(a.completed_date) : '—'
-          
+
           const winners = (a.slots || []).filter(s => s.slot_type === 'winner')
-          const winnerText = winners.length > 0 
+          const winnerText = winners.length > 0
             ? winners.map(w => {
-                const name = w.member_name || w.non_member_name || '—'
-                const net = parseFloat(w.net_received || 0) > 0 ? ` [Net: Rs. ${parseFloat(w.net_received).toLocaleString('en-IN')}]` : ''
-                return `${name} (Tk #${w.enrollment_ticket_number || '—'}${w.division_label ? `, Div ${w.division_label}` : ''})${net}`
-              }).join('\n')
+              const name = w.member_name || w.non_member_name || '—'
+              const net = parseFloat(w.net_received || 0) > 0 ? ` [Net: Rs. ${parseFloat(w.net_received).toLocaleString('en-IN')}]` : ''
+              return `${name} (Tk #${w.enrollment_ticket_number || '—'}${w.division_label ? `, Div ${w.division_label}` : ''})${net}`
+            }).join('\n')
             : '—'
 
           const callers = (a.slots || []).filter(s => s.slot_type === 'caller')
-          const callerText = callers.length > 0 
+          const callerText = callers.length > 0
             ? callers.map(c => {
-                const name = c.member_name || c.non_member_name || '—'
-                const bid = parseFloat(c.bid_amount || 0) > 0 ? ` (Bid: Rs. ${parseFloat(c.bid_amount).toLocaleString('en-IN')})` : ''
-                return `${name} (Tk #${c.enrollment_ticket_number || '—'}${c.division_label ? `, Div ${c.division_label}` : ''})${bid}`
-              }).join('\n')
+              const name = c.member_name || c.non_member_name || '—'
+              const bid = parseFloat(c.bid_amount || 0) > 0 ? ` (Bid: Rs. ${parseFloat(c.bid_amount).toLocaleString('en-IN')})` : ''
+              return `${name} (Tk #${c.enrollment_ticket_number || '—'}${c.division_label ? `, Div ${c.division_label}` : ''})${bid}`
+            }).join('\n')
             : '—'
 
           const monthProfit = (a.slots || []).reduce((s, sl) => s + parseFloat(sl.profit_earned || 0), 0)
@@ -2367,12 +2476,12 @@ const WelfareReport = ({ chitsSummary }) => {
   // Print Report
   const handlePrint = () => {
     const dateLabel = dayjs().format('DD/MM/YYYY hh:mm A')
-    const dateRangeLabel = dateRange && dateRange[0] && dateRange[1] 
-      ? `${dateRange[0].format('DD/MM/YYYY')} to ${dateRange[1].format('DD/MM/YYYY')}` 
+    const dateRangeLabel = dateRange && dateRange[0] && dateRange[1]
+      ? `${dateRange[0].format('DD/MM/YYYY')} to ${dateRange[1].format('DD/MM/YYYY')}`
       : 'All Time'
     const schemeTitle = groupDetails?.group_name || selectedGroupObj?.group_name || 'All Welfare Schemes'
     const schemeNo = groupDetails?.group_no || selectedGroupObj?.group_no || '—'
-    const memberFilterLabel = selectedMember 
+    const memberFilterLabel = selectedMember
       ? (members.find(m => m.id === selectedMember)?.full_name || `Member ID ${selectedMember}`)
       : 'All Members'
     const statusLabel = status === 'all' ? 'All Payments' : (status.charAt(0).toUpperCase() + status.slice(1))
@@ -2399,21 +2508,21 @@ const WelfareReport = ({ chitsSummary }) => {
 
     const auctionRowsHtml = auctionsHistory.map(a => {
       const winners = (a.slots || []).filter(s => s.slot_type === 'winner')
-      const winnerHtml = winners.length > 0 
+      const winnerHtml = winners.length > 0
         ? winners.map(w => {
-            const name = w.member_name || w.non_member_name || '—'
-            const net = parseFloat(w.net_received || 0) > 0 ? ` &middot; Net: ₹${parseFloat(w.net_received).toLocaleString('en-IN')}` : ''
-            return `<div><strong>${name}</strong> (Tk #${w.enrollment_ticket_number || '—'}${w.division_label ? `, Div ${w.division_label}` : ''})${net}</div>`
-          }).join('')
+          const name = w.member_name || w.non_member_name || '—'
+          const net = parseFloat(w.net_received || 0) > 0 ? ` &middot; Net: ₹${parseFloat(w.net_received).toLocaleString('en-IN')}` : ''
+          return `<div><strong>${name}</strong> (Tk #${w.enrollment_ticket_number || '—'}${w.division_label ? `, Div ${w.division_label}` : ''})${net}</div>`
+        }).join('')
         : '—'
 
       const callers = (a.slots || []).filter(s => s.slot_type === 'caller')
-      const callerHtml = callers.length > 0 
+      const callerHtml = callers.length > 0
         ? callers.map(c => {
-            const name = c.member_name || c.non_member_name || '—'
-            const bid = parseFloat(c.bid_amount || 0) > 0 ? ` &middot; Bid: ₹${parseFloat(c.bid_amount).toLocaleString('en-IN')}` : ''
-            return `<div>${name} (Tk #${c.enrollment_ticket_number || '—'}${c.division_label ? `, Div ${c.division_label}` : ''})${bid}</div>`
-          }).join('')
+          const name = c.member_name || c.non_member_name || '—'
+          const bid = parseFloat(c.bid_amount || 0) > 0 ? ` &middot; Bid: ₹${parseFloat(c.bid_amount).toLocaleString('en-IN')}` : ''
+          return `<div>${name} (Tk #${c.enrollment_ticket_number || '—'}${c.division_label ? `, Div ${c.division_label}` : ''})${bid}</div>`
+        }).join('')
         : '—'
 
       const monthProfit = (a.slots || []).reduce((s, sl) => s + parseFloat(sl.profit_earned || 0), 0)
@@ -2759,8 +2868,8 @@ const WelfareReport = ({ chitsSummary }) => {
           }} className="no-print">
             <div>
               <Text strong style={{ fontSize: 15, color: '#1e293b' }}>
-                {groupDetails?.group_name || selectedGroupObj?.group_name 
-                  ? `Welfare Fund Report — ${groupDetails?.group_name || selectedGroupObj?.group_name}` 
+                {groupDetails?.group_name || selectedGroupObj?.group_name
+                  ? `Welfare Fund Report — ${groupDetails?.group_name || selectedGroupObj?.group_name}`
                   : 'Welfare Fund Comprehensive Report'}
               </Text>
               <div style={{ fontSize: 12, color: '#64748b' }}>
@@ -3040,7 +3149,7 @@ const WelfareReport = ({ chitsSummary }) => {
               { title: 'Paid Date', dataIndex: 'paid_date', render: v => v ? formatDate(v) : '—' },
               {
                 title: 'Status', key: 'status',
-                render: (_, r) => r.is_paid 
+                render: (_, r) => r.is_paid
                   ? <Tag color="success">Paid</Tag>
                   : (r.is_overdue ? <Tag color="error">Overdue ({r.days_overdue}d)</Tag> : <Tag color="default">Pending</Tag>)
               }
@@ -3085,7 +3194,7 @@ const LoanReport = () => {
     try {
       const res = await membersApi.getMembers({ search, page_size: 100 })
       setMembers(res.data.results || res.data)
-    } catch (_) {}
+    } catch (_) { }
     setMembersLoading(false)
   }
 
@@ -3102,7 +3211,7 @@ const LoanReport = () => {
         params.end_date = dateRange[1].format('YYYY-MM-DD')
       }
       if (selectedMember) params.member = selectedMember
-      
+
       const res = await reportsApi.getLoanRepaymentsReport(params)
       setResults(res.data.results || [])
     } catch (_) {
@@ -3132,8 +3241,8 @@ const LoanReport = () => {
   const handlePrint = () => {
     const printWindow = window.open('', '_blank', 'width=900,height=600')
     const dateLabel = new Date().toLocaleDateString('en-IN')
-    const dateRangeLabel = dateRange && dateRange[0] && dateRange[1] 
-      ? `${dateRange[0].format('DD/MM/YYYY')} to ${dateRange[1].format('DD/MM/YYYY')}` 
+    const dateRangeLabel = dateRange && dateRange[0] && dateRange[1]
+      ? `${dateRange[0].format('DD/MM/YYYY')} to ${dateRange[1].format('DD/MM/YYYY')}`
       : 'All Time'
 
     const rows = results.map((item, idx) => {
@@ -3309,7 +3418,7 @@ const LoanReport = () => {
           { title: 'Paid Date', dataIndex: 'paid_date', render: v => v ? formatDate(v) : '—' },
           {
             title: 'Status', key: 'status',
-            render: (_, r) => r.is_paid 
+            render: (_, r) => r.is_paid
               ? <Tag color="success">Paid</Tag>
               : (r.is_overdue ? <Tag color="error">Overdue ({r.days_overdue}d)</Tag> : <Tag color="default">Pending</Tag>)
           }
@@ -3376,7 +3485,7 @@ const ReportsPage = () => {
       setLoansSummary(loans.data)
       setDuesSummary(dues.data)
       await loadOverdueData(asOfDate)
-    } catch (_) {}
+    } catch (_) { }
     setLoading(false)
   }
 
@@ -3405,8 +3514,8 @@ const ReportsPage = () => {
           memberId: row.member_id,
           memberName: row.member_name,
           memberNo: row.member_no,
-          dues: duesFilterType === 'overdue' 
-            ? overdueList.filter(d => d.member_id === row.member_id) 
+          dues: duesFilterType === 'overdue'
+            ? overdueList.filter(d => d.member_id === row.member_id)
             : upcomingList.filter(d => d.member_id === row.member_id)
         })}>
           <div style={{ fontWeight: 600, color: '#2563eb', cursor: 'pointer' }}>{row.member_name}</div>
@@ -3534,7 +3643,7 @@ const ReportsPage = () => {
     const title = `${duesFilterType === 'overdue' ? 'Overdue Dues' : 'Upcoming Dues'} Report`
     const dateLabel = asOfDate.format('DD/MM/YYYY')
 
-    const tableRows = duesViewMode === 'grouped' 
+    const tableRows = duesViewMode === 'grouped'
       ? groupedData.map(g => `
         <tr>
           <td><strong>${g.member_name}</strong> (${g.member_no})</td>
@@ -3600,10 +3709,10 @@ const ReportsPage = () => {
           </div>
           <table>
             <thead>
-              ${duesViewMode === 'grouped' 
-                ? '<tr><th>Member</th><th>Dues Categories</th><th>Dues List</th><th style="text-align: right;">Total Amount (₹)</th></tr>'
-                : '<tr><th style="width: 40px; text-align: center;">#</th><th>Member</th><th>Type</th><th>Details</th><th>Due Date</th><th>Days Overdue</th><th style="text-align: right;">Amount (₹)</th></tr>'
-              }
+              ${duesViewMode === 'grouped'
+        ? '<tr><th>Member</th><th>Dues Categories</th><th>Dues List</th><th style="text-align: right;">Total Amount (₹)</th></tr>'
+        : '<tr><th style="width: 40px; text-align: center;">#</th><th>Member</th><th>Type</th><th>Details</th><th>Due Date</th><th>Days Overdue</th><th style="text-align: right;">Amount (₹)</th></tr>'
+      }
             </thead>
             <tbody>
               ${tableRows}
@@ -3700,7 +3809,7 @@ const ReportsPage = () => {
                         <BarChart data={dashboard?.monthly_chit_collections || []}>
                           <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
                           <XAxis dataKey="month" tick={{ fill: '#6b7280', fontSize: 11 }} />
-                          <YAxis tick={{ fill: '#6b7280', fontSize: 11 }} tickFormatter={v => `₹${(v/1000).toFixed(0)}k`} />
+                          <YAxis tick={{ fill: '#6b7280', fontSize: 11 }} tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} />
                           <Tooltip
                             formatter={v => formatCurrency(v)}
                             contentStyle={{ background: 'var(--color-bg-elevated)', border: '1px solid var(--color-border)', borderRadius: 8 }}
@@ -3907,8 +4016,8 @@ const ReportsPage = () => {
                     <Col xs={24} md={12}>
                       <Space direction="vertical" style={{ width: '100%' }}>
                         <Text strong style={{ color: '#9ba3bc', fontSize: 12, textTransform: 'uppercase' }}>Dues Category</Text>
-                        <Radio.Group 
-                          value={duesFilterType} 
+                        <Radio.Group
+                          value={duesFilterType}
                           onChange={(e) => setDuesFilterType(e.target.value)}
                           optionType="button"
                           buttonStyle="solid"
@@ -3921,8 +4030,8 @@ const ReportsPage = () => {
                     <Col xs={24} md={12} style={{ textAlign: 'right' }}>
                       <Space direction="vertical" style={{ width: '100%', alignItems: 'flex-end' }}>
                         <Text strong style={{ color: '#9ba3bc', fontSize: 12, textTransform: 'uppercase' }}>View Format</Text>
-                        <Radio.Group 
-                          value={duesViewMode} 
+                        <Radio.Group
+                          value={duesViewMode}
                           onChange={(e) => setDuesViewMode(e.target.value)}
                           optionType="button"
                           buttonStyle="solid"
@@ -3958,8 +4067,8 @@ const ReportsPage = () => {
                         <Button type="primary" onClick={handlePrint}>
                           Print Report
                         </Button>
-                        <ExportButton 
-                          exportFn={() => exportOverdue({ date: asOfDate.format('YYYY-MM-DD'), type: duesFilterType })} 
+                        <ExportButton
+                          exportFn={() => exportOverdue({ date: asOfDate.format('YYYY-MM-DD'), type: duesFilterType })}
                           filename={duesFilterType === 'overdue' ? 'kvva_overdue.xlsx' : 'kvva_upcoming.xlsx'}
                         >
                           Export Excel
@@ -4035,7 +4144,7 @@ const ReportsPage = () => {
                       },
                       { title: 'Details', dataIndex: 'detail', key: 'detail' },
                       { title: 'Due Date', dataIndex: 'due_date', render: (v) => formatDate(v) },
-                      { 
+                      {
                         title: 'Overdue', dataIndex: 'days_overdue', key: 'days_overdue',
                         render: (v) => v > 0 ? <Tag color="red">{v}d</Tag> : <Tag color="default">No</Tag>
                       },

@@ -20,4 +20,7 @@ urlpatterns = [
     # District Schemes
     path('district-schemes/', views.DistrictSchemeListCreateView.as_view(), name='district-schemes-list'),
     path('district-schemes/<int:pk>/', views.DistrictSchemeDetailView.as_view(), name='district-scheme-detail'),
+    # District Commission / Income & Expenses
+    path('district-transactions/', views.DistrictTransactionListCreateView.as_view(), name='district-transactions-list'),
+    path('district-transactions/<int:pk>/', views.DistrictTransactionDetailView.as_view(), name='district-transaction-detail'),
 ]

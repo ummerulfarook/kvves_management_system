@@ -216,3 +216,69 @@ class DistrictScheme(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class DistrictTransaction(models.Model):
+    """
+    Income (e.g. commission from district-level welfares/schemes paid through our unit)
+    and Expenses (e.g. remittances, travel, allowances) for the District (TCR) section.
+    """
+    TRANSACTION_TYPES = [
+        ('income', 'Income / Commission'),
+        ('expense', 'Expense'),
+    ]
+    PAYER_TYPES = [
+        ('member', 'Member'),
+        ('non_member', 'Non-Member'),
+        ('other', 'Unit / District / Other'),
+    ]
+    PAYMENT_MODES = [
+        ('cash', 'Cash'),
+        ('bank_transfer', 'Bank Transfer'),
+        ('cheque', 'Cheque'),
+        ('upi', 'UPI'),
+    ]
+
+    date = models.DateField()
+    transaction_type = models.CharField(max_length=10, choices=TRANSACTION_TYPES, default='income')
+    heading = models.CharField(
+        max_length=255,
+        help_text='Source of income (from where) or expense destination (to where)'
+    )
+    payer_type = models.CharField(max_length=15, choices=PAYER_TYPES, default='other')
+    member = models.ForeignKey(
+        'members.Member',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='district_transactions',
+    )
+    party_name = models.CharField(max_length=150, blank=True, default='')
+    district_scheme = models.ForeignKey(
+        DistrictScheme,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='transactions',
+    )
+    description = models.TextField(blank=True, default='')
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    payment_mode = models.CharField(max_length=20, choices=PAYMENT_MODES, default='cash')
+    receipt_no = models.CharField(max_length=50, blank=True, default='')
+    remarks = models.TextField(blank=True, default='')
+    created_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='district_transactions',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-date', '-created_at']
+        db_table = 'activities_districttransaction'
+
+    def __str__(self):
+        return f"{self.date} — {self.transaction_type.upper()} — {self.heading} — ₹{self.amount}"

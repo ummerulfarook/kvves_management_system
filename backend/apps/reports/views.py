@@ -721,16 +721,76 @@ class PeriodReportView(APIView):
             for oi in direct_oi_qs
         ]
 
-        # General expenses list
+        # District (TCR) Income / Commission & Expenses
+        from apps.activities.models import DistrictTransaction
+        dt_qs = DistrictTransaction.objects.filter(
+            date__gte=start,
+            date__lte=end,
+        ).select_related('member', 'district_scheme').order_by('-date', '-created_at')
+
+        dt_income_qs = dt_qs.filter(transaction_type='income')
+        dt_expense_qs = dt_qs.filter(transaction_type='expense')
+
+        district_incomes = dt_income_qs.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        district_incomes_count = dt_income_qs.count()
+        district_incomes_list = [
+            {
+                'id': dt.id,
+                'date': dt.date.isoformat() if hasattr(dt.date, 'isoformat') else str(dt.date),
+                'heading': dt.heading,
+                'payer_type': dt.payer_type,
+                'party_name': dt.party_name or '',
+                'member_no': dt.member.member_no if dt.member else ('Non-Member' if dt.payer_type == 'non_member' else ''),
+                'scheme_name': dt.district_scheme.name if dt.district_scheme else '',
+                'description': dt.description or '',
+                'amount': str(dt.amount),
+                'payment_mode': dt.payment_mode,
+                'receipt_no': dt.receipt_no or '',
+                'remarks': dt.remarks or '',
+            }
+            for dt in dt_income_qs
+        ]
+
+        district_expenses = dt_expense_qs.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        district_expenses_count = dt_expense_qs.count()
+        district_expenses_list = [
+            {
+                'id': dt.id,
+                'date': dt.date.isoformat() if hasattr(dt.date, 'isoformat') else str(dt.date),
+                'heading': dt.heading,
+                'payer_type': dt.payer_type,
+                'party_name': dt.party_name or '',
+                'member_no': dt.member.member_no if dt.member else ('Non-Member' if dt.payer_type == 'non_member' else ''),
+                'scheme_name': dt.district_scheme.name if dt.district_scheme else '',
+                'description': dt.description or '',
+                'amount': str(dt.amount),
+                'payment_mode': dt.payment_mode,
+                'receipt_no': dt.receipt_no or '',
+                'remarks': dt.remarks or '',
+            }
+            for dt in dt_expense_qs
+        ]
+
+        # General expenses list (DailyEntry expenses + District (TCR) expenses)
         expenses_list = list(DailyEntry.objects.filter(
             entry_type='expense', date__gte=start, date__lte=end
         ).values(
             'id', 'category', 'amount', 'date', 'description'
         ))
+        for de_item in district_expenses_list:
+            party_prefix = f"{de_item['party_name']} — " if de_item['party_name'] else ''
+            desc_text = de_item['description'] or de_item['heading']
+            expenses_list.append({
+                'id': f"dt-{de_item['id']}",
+                'category': f"District (TCR): {de_item['heading']}",
+                'amount': de_item['amount'],
+                'date': de_item['date'],
+                'description': f"{party_prefix}{desc_text}",
+            })
         total_expenses = sum(float(x['amount']) for x in expenses_list)
 
-        # Total inflow (includes Other Income / Old Repayments)
-        total_inflow = welfare_collections + loan_repayments + dues_collected + deposits_made + masavari_collected + other_incomes + direct_other_incomes
+        # Total inflow (includes Other Income / Old Repayments & District Commission Income)
+        total_inflow = welfare_collections + loan_repayments + dues_collected + deposits_made + masavari_collected + other_incomes + direct_other_incomes + district_incomes
 
         # Welfare collections grouped by welfare scheme for Overall Summary
         welfare_by_group_dict = {}
@@ -772,6 +832,15 @@ class PeriodReportView(APIView):
                 'count': eg.get('count', 1),
             })
 
+        if district_expenses > Decimal('0.00'):
+            expenses_summary_list.append({
+                'category': 'district_tcr_expense',
+                'category_name': 'District (TCR) Section Expenses',
+                'amount': str(district_expenses),
+                'total_amount': str(district_expenses),
+                'count': district_expenses_count,
+            })
+
         # Loan interest & service charges
         loan_interest_lr = LoanRepayment.objects.filter(
             is_paid=True
@@ -811,6 +880,12 @@ class PeriodReportView(APIView):
             'direct_other_incomes': str(direct_other_incomes),
             'direct_other_incomes_count': direct_other_incomes_count,
             'direct_other_incomes_list': direct_other_incomes_list,
+            'district_incomes': str(district_incomes),
+            'district_incomes_count': district_incomes_count,
+            'district_incomes_list': district_incomes_list,
+            'district_expenses': str(district_expenses),
+            'district_expenses_count': district_expenses_count,
+            'district_expenses_list': district_expenses_list,
             'welfare_winners_list': welfare_winners_list,
             'expenses_list': expenses_list,
             'expenses_summary_list': expenses_summary_list,

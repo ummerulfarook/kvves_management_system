@@ -4,8 +4,9 @@ from .models import DailyEntry, OtherIncome, OtherIncomeAuditLog
 
 
 class DailyEntrySerializer(serializers.ModelSerializer):
-    member_name = serializers.CharField(source='member.full_name', read_only=True, default='')
-    member_no = serializers.CharField(source='member.member_no', read_only=True, default='')
+    member_name = serializers.SerializerMethodField()
+    member_no = serializers.SerializerMethodField()
+    is_non_member = serializers.SerializerMethodField()
     description = serializers.CharField(required=False, allow_blank=True, allow_null=True, default='')
     recorded_by_name = serializers.SerializerMethodField()
 
@@ -13,6 +14,33 @@ class DailyEntrySerializer(serializers.ModelSerializer):
         model = DailyEntry
         fields = '__all__'
         read_only_fields = ['created_at', 'recorded_by']
+
+    def get_member_name(self, obj):
+        if obj.member:
+            return obj.member.full_name
+        if obj.chit_payment_id and obj.chit_payment and obj.chit_payment.enrollment:
+            return obj.chit_payment.enrollment.non_member_name or 'Non-Member'
+        if obj.curry_payment_id and obj.curry_payment and obj.curry_payment.participant:
+            return obj.curry_payment.participant.participant_name or 'Non-Member'
+        return ''
+
+    def get_member_no(self, obj):
+        if obj.member:
+            return obj.member.member_no
+        if obj.chit_payment_id and obj.chit_payment and obj.chit_payment.enrollment and not obj.chit_payment.enrollment.member_id:
+            return 'Non-Member'
+        if obj.curry_payment_id and obj.curry_payment and obj.curry_payment.participant and not obj.curry_payment.participant.member_id:
+            return 'Non-Member'
+        return ''
+
+    def get_is_non_member(self, obj):
+        if obj.member_id:
+            return False
+        if obj.chit_payment_id and obj.chit_payment and obj.chit_payment.enrollment and not obj.chit_payment.enrollment.member_id:
+            return True
+        if obj.curry_payment_id and obj.curry_payment and obj.curry_payment.participant and not obj.curry_payment.participant.member_id:
+            return True
+        return False
 
     def get_recorded_by_name(self, obj):
         if obj.recorded_by:

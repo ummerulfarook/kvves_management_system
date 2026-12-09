@@ -2,14 +2,15 @@ import { useEffect, useState, useCallback } from 'react'
 import {
   Row, Col, Card, Form, Input, InputNumber, Button, Select, DatePicker,
   Table, Tag, Space, Tabs, Statistic, message, Divider, Typography, Modal, Radio,
-  AutoComplete, Tooltip
+  AutoComplete, Tooltip, Popconfirm
 } from 'antd'
 import {
   PlusOutlined, UnorderedListOutlined, BarChartOutlined, SearchOutlined, DeleteOutlined,
-  EditOutlined, StopOutlined, HistoryOutlined, DollarOutlined
+  EditOutlined, StopOutlined, HistoryOutlined, DollarOutlined, ApartmentOutlined
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import * as collectionsApi from '../../api/collections'
+import * as districtApi from '../../api/district'
 import * as membersApi from '../../api/members'
 import * as curriesApi from '../../api/curries'
 import * as chitsApi from '../../api/chits'
@@ -96,23 +97,69 @@ const CollectionsPage = () => {
     { value: 'Miscellaneous Collection' },
   ]
 
-  // Load lists
+  // ─── District (TCR) Commission & Expenses state ───
+  const [districtTxForm] = Form.useForm()
+  const [editDistrictTxForm] = Form.useForm()
+  const [districtTxType, setDistrictTxType] = useState('income')
+  const [editDistrictTxType, setEditDistrictTxType] = useState('income')
+  const [districtPayerType, setDistrictPayerType] = useState('member')
+  const [editDistrictPayerType, setEditDistrictPayerType] = useState('member')
+  const [districtTxDate, setDistrictTxDate] = useState(dayjs())
+  const [districtTransactions, setDistrictTransactions] = useState([])
+  const [districtTxTotals, setDistrictTxTotals] = useState({ total_income: 0, total_expense: 0 })
+  const [districtTxLoading, setDistrictTxLoading] = useState(false)
+  const [districtTxSubmitting, setDistrictTxSubmitting] = useState(false)
+  const [districtSchemes, setDistrictSchemes] = useState([])
+  const [editDistrictTxModal, setEditDistrictTxModal] = useState(false)
+  const [editingDistrictTx, setEditingDistrictTx] = useState(null)
+
+  // ─── Unified Transaction History state & filters ───
+  const [historyOtherIncomes, setHistoryOtherIncomes] = useState([])
+  const [historyDistrictTx, setHistoryDistrictTx] = useState([])
+  const [historySourceFilter, setHistorySourceFilter] = useState('all') // all | daily_entry | other_income | district_tx
+  const [historyPayerFilter, setHistoryPayerFilter] = useState('all') // all | member | non_member
+  const [historySearch, setHistorySearch] = useState('')
+
+  const districtHeadingOptions = (txType) => txType === 'income'
+    ? [
+        { value: 'District Welfare Commission — TCR' },
+        { value: 'District Scheme Collection Commission' },
+        { value: 'District Level Welfare Fee / Share' },
+        { value: 'Unit Service Commission from District' },
+      ]
+    : [
+        { value: 'Remittance to TCR District Office' },
+        { value: 'District Meeting / Travel Expense' },
+        { value: 'District Collection Staff Allowance' },
+        { value: 'Courier / Stationery for District Work' },
+      ]
+
+  // Load lists (Regular DailyEntry + OtherIncome + DistrictTransaction for unified Transaction History)
   const loadEntries = useCallback(async () => {
     setLoading(true)
     try {
       let params = { page_size: 1000 }
+      let periodParams = {}
       if (period === 'daily') {
         params.date = filterDate.format('YYYY-MM-DD')
+        periodParams.date = filterDate.format('YYYY-MM-DD')
       } else if (period === 'monthly') {
         params.month = filterMonth.format('YYYY-MM')
+        periodParams.month = filterMonth.format('YYYY-MM')
       } else if (period === 'yearly') {
         params.year = filterMonth.format('YYYY')
+        periodParams.year = filterMonth.format('YYYY')
       }
-      const res = await collectionsApi.getDailyEntries(params)
-      setEntries(res.data.results || res.data)
-
-      const sumRes = await collectionsApi.getDailySummary(params)
+      const [res, sumRes, oiRes, dtRes] = await Promise.all([
+        collectionsApi.getDailyEntries(params),
+        collectionsApi.getDailySummary(params),
+        collectionsApi.getOtherIncomes({ ...periodParams, include_voided: 'true' }),
+        districtApi.getDistrictTransactions(periodParams),
+      ])
+      setEntries(res.data.results || res.data || [])
       setSummary(sumRes.data)
+      setHistoryOtherIncomes(oiRes.data.results || [])
+      setHistoryDistrictTx(dtRes.data.results || [])
     } catch (_) {
       message.error('Failed to load collections.')
     }
@@ -122,6 +169,132 @@ const CollectionsPage = () => {
   useEffect(() => {
     loadEntries()
   }, [loadEntries])
+
+  // Load District Schemes for dropdown
+  useEffect(() => {
+    districtApi.getDistrictSchemes().then((res) => {
+      setDistrictSchemes(res.data.results || res.data || [])
+    }).catch(() => {})
+  }, [])
+
+  // Load District (TCR) transactions for the selected date in Tab 1
+  const loadDistrictTransactions = useCallback(async (targetDate = districtTxDate) => {
+    setDistrictTxLoading(true)
+    try {
+      const res = await districtApi.getDistrictTransactions({
+        date: (targetDate || dayjs()).format('YYYY-MM-DD'),
+      })
+      setDistrictTransactions(res.data.results || [])
+      setDistrictTxTotals({
+        total_income: parseFloat(res.data.total_income || 0) || 0,
+        total_expense: parseFloat(res.data.total_expense || 0) || 0,
+      })
+    } catch (_) {
+      message.error('Failed to load District (TCR) income/expense entries.')
+    }
+    setDistrictTxLoading(false)
+  }, [districtTxDate])
+
+  useEffect(() => {
+    loadDistrictTransactions(districtTxDate)
+  }, [loadDistrictTransactions, districtTxDate])
+
+  const handleDistrictTxSubmit = async (values) => {
+    setDistrictTxSubmitting(true)
+    try {
+      const payload = {
+        date: values.date ? values.date.format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD'),
+        transaction_type: districtTxType,
+        heading: values.heading,
+        payer_type: districtPayerType,
+        member: districtPayerType === 'member' ? values.member : null,
+        party_name: districtPayerType === 'member' ? '' : (values.party_name || ''),
+        district_scheme: values.district_scheme || null,
+        description: values.description || '',
+        amount: values.amount,
+        payment_mode: values.payment_mode || 'cash',
+        receipt_no: values.receipt_no || '',
+        remarks: values.remarks || '',
+      }
+      await districtApi.createDistrictTransaction(payload)
+      message.success('District (TCR) transaction saved.')
+      const savedDate = values.date || dayjs()
+      districtTxForm.resetFields(['heading', 'member', 'party_name', 'district_scheme', 'amount', 'receipt_no', 'description', 'remarks'])
+      if (!savedDate.isSame(districtTxDate, 'day')) {
+        setDistrictTxDate(savedDate)
+      } else {
+        loadDistrictTransactions(savedDate)
+      }
+      loadEntries()
+    } catch (err) {
+      const d = err?.response?.data
+      message.error(d?.message || d?.heading?.[0] || d?.amount?.[0] || d?.member?.[0] || d?.party_name?.[0] || 'Failed to save District transaction.')
+    } finally {
+      setDistrictTxSubmitting(false)
+    }
+  }
+
+  const openEditDistrictTx = (row) => {
+    setEditingDistrictTx(row)
+    const tType = row.transaction_type || 'income'
+    const pType = row.payer_type || 'other'
+    setEditDistrictTxType(tType)
+    setEditDistrictPayerType(pType)
+    if (pType === 'member' && members.length === 0) {
+      loadMembersForSelect('')
+    }
+    editDistrictTxForm.setFieldsValue({
+      ...row,
+      date: row.date ? dayjs(row.date) : dayjs(),
+      amount: safeParseFloat(row.amount),
+      member: row.member || undefined,
+      district_scheme: row.district_scheme || undefined,
+    })
+    setEditDistrictTxModal(true)
+  }
+
+  const handleUpdateDistrictTx = async () => {
+    setDistrictTxSubmitting(true)
+    try {
+      const values = await editDistrictTxForm.validateFields()
+      const payload = {
+        date: values.date ? values.date.format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD'),
+        transaction_type: editDistrictTxType,
+        heading: values.heading,
+        payer_type: editDistrictPayerType,
+        member: editDistrictPayerType === 'member' ? values.member : null,
+        party_name: editDistrictPayerType === 'member' ? '' : (values.party_name || ''),
+        district_scheme: values.district_scheme || null,
+        description: values.description || '',
+        amount: values.amount,
+        payment_mode: values.payment_mode || 'cash',
+        receipt_no: values.receipt_no || '',
+        remarks: values.remarks || '',
+      }
+      await districtApi.updateDistrictTransaction(editingDistrictTx.id, payload)
+      message.success('District (TCR) transaction updated.')
+      setEditDistrictTxModal(false)
+      setEditingDistrictTx(null)
+      loadDistrictTransactions(districtTxDate)
+      loadEntries()
+    } catch (err) {
+      const d = err?.response?.data
+      message.error(d?.message || d?.heading?.[0] || d?.amount?.[0] || 'Failed to update District transaction.')
+    } finally {
+      setDistrictTxSubmitting(false)
+    }
+  }
+
+  const handleDeleteDistrictTx = async (id) => {
+    try {
+      await districtApi.deleteDistrictTransaction(id)
+      message.success('District transaction deleted.')
+      loadDistrictTransactions(districtTxDate)
+      loadEntries()
+    } catch (_) {
+      message.error('Failed to delete District transaction.')
+    }
+  }
 
   // Load Other Income entries for the selected date
   const loadOtherIncomes = useCallback(async (targetDate = otherIncomeDate) => {
@@ -569,6 +742,80 @@ const CollectionsPage = () => {
     }
   }
 
+  // Build unified Transaction History (DailyEntry + OtherIncome + DistrictTransaction)
+  const unifiedHistory = [
+    ...(entries || []).map((r) => ({
+      ...r,
+      _rowKey: `de-${r.id}`,
+      _source: 'daily_entry',
+      _isNonMember: Boolean(r.is_non_member || r.member_no === 'Non-Member'),
+      _isMember: Boolean(r.member),
+      _raw: r,
+    })),
+    ...(historyOtherIncomes || []).map((oi) => ({
+      id: oi.id,
+      date: oi.date,
+      created_at: oi.created_at,
+      entry_type: 'income',
+      category: 'other_income',
+      member_name: oi.payer_name,
+      member_no: oi.payer_type === 'member' ? oi.member_no : 'Non-Member',
+      description: oi.description + (oi.remarks ? ` (${oi.remarks})` : ''),
+      amount: oi.amount,
+      payment_mode: oi.payment_mode,
+      receipt_no: oi.receipt_no,
+      recorded_by_name: oi.created_by_name,
+      is_voided: oi.is_voided,
+      void_reason: oi.void_reason,
+      _rowKey: `oi-${oi.id}`,
+      _source: 'other_income',
+      _isNonMember: oi.payer_type === 'non_member',
+      _isMember: oi.payer_type === 'member',
+      _raw: oi,
+    })),
+    ...(historyDistrictTx || []).map((dt) => ({
+      id: dt.id,
+      date: dt.date,
+      created_at: dt.created_at,
+      entry_type: dt.transaction_type,
+      category: dt.transaction_type === 'income' ? 'district_tcr_commission' : 'district_tcr_expense',
+      member_name: dt.party_name || 'District / Unit',
+      member_no: dt.payer_type === 'member' ? dt.member_no : (dt.payer_type === 'non_member' ? 'Non-Member' : 'District / TCR'),
+      description: `${dt.heading}${dt.scheme_name ? ` [${dt.scheme_name}]` : ''}${dt.description ? ` — ${dt.description}` : ''}`,
+      amount: dt.amount,
+      payment_mode: dt.payment_mode,
+      receipt_no: dt.receipt_no,
+      recorded_by_name: dt.created_by_name,
+      _rowKey: `dt-${dt.id}`,
+      _source: 'district_tx',
+      _isNonMember: dt.payer_type === 'non_member',
+      _isMember: dt.payer_type === 'member',
+      _raw: dt,
+    })),
+  ]
+    .filter((row) => {
+      if (historySourceFilter !== 'all' && row._source !== historySourceFilter) return false
+      if (historyPayerFilter === 'member' && !row._isMember) return false
+      if (historyPayerFilter === 'non_member' && !row._isNonMember) return false
+      if (historySearch && historySearch.trim()) {
+        const q = historySearch.trim().toLowerCase()
+        const hay = [
+          row.member_name,
+          row.member_no,
+          row.description,
+          row.category,
+          row.receipt_no,
+        ].filter(Boolean).join(' ').toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+    .sort((a, b) => {
+      const dateCmp = String(b.date || '').localeCompare(String(a.date || ''))
+      if (dateCmp !== 0) return dateCmp
+      return String(b.created_at || '').localeCompare(String(a.created_at || ''))
+    })
+
   const columns = [
     {
       title: 'Date',
@@ -580,30 +827,46 @@ const CollectionsPage = () => {
       title: 'Type',
       dataIndex: 'entry_type',
       key: 'entry_type',
-      render: (v) => (
-        <Tag color={v === 'income' ? 'success' : 'error'} style={{ textTransform: 'uppercase' }}>
-          {v}
-        </Tag>
+      render: (v, row) => (
+        <Space direction="vertical" size={2}>
+          <Tag color={v === 'income' ? 'success' : 'error'} style={{ textTransform: 'uppercase' }}>
+            {v}
+          </Tag>
+          {row._source === 'other_income' && <Tag color="cyan" style={{ fontSize: 10 }}>Other Income</Tag>}
+          {row._source === 'district_tx' && <Tag color="geekblue" style={{ fontSize: 10 }}>District TCR</Tag>}
+          {row.is_voided && <Tag color="error" style={{ fontSize: 10 }}>VOIDED</Tag>}
+        </Space>
       )
     },
     {
       title: 'Category',
       dataIndex: 'category',
       key: 'category',
-      render: (v) => <Text style={{ textTransform: 'capitalize' }}>{v.replace(/_/g, ' ')}</Text>
+      render: (v) => <Text style={{ textTransform: 'capitalize' }}>{(v || '').replace(/_/g, ' ')}</Text>
     },
     {
-      title: 'Member / Description',
+      title: 'Member / Non-Member & Description',
       key: 'description',
       render: (_, row) => (
-        <div>
+        <div style={{ opacity: row.is_voided ? 0.6 : 1 }}>
           {row.member_name ? (
             <div>
-              <Text strong style={{ color: '#2563eb' }}>{row.member_name}</Text>
-              <Text type="secondary" style={{ fontSize: 11, marginLeft: 8 }}>({row.member_no})</Text>
+              <Text strong delete={row.is_voided} style={{ color: row._isNonMember ? '#d97706' : '#2563eb' }}>
+                {row.member_name}
+              </Text>
+              {row._isNonMember ? (
+                <Tag color="orange" style={{ fontSize: 10, marginLeft: 8 }}>Non-Member</Tag>
+              ) : row.member_no ? (
+                <Text type="secondary" style={{ fontSize: 11, marginLeft: 8 }}>({row.member_no})</Text>
+              ) : null}
             </div>
           ) : null}
-          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{row.description}</div>
+          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+            <Text delete={row.is_voided}>{row.description}</Text>
+          </div>
+          {row.is_voided && row.void_reason && (
+            <div style={{ fontSize: 11, color: '#dc2626' }}>Void reason: {row.void_reason}</div>
+          )}
         </div>
       )
     },
@@ -612,7 +875,11 @@ const CollectionsPage = () => {
       dataIndex: 'amount',
       key: 'amount',
       render: (v, row) => (
-        <Text strong style={{ color: row.entry_type === 'income' ? '#16a34a' : '#dc2626' }}>
+        <Text
+          strong
+          delete={row.is_voided}
+          style={{ color: row.is_voided ? '#94a3b8' : (row.entry_type === 'income' ? '#16a34a' : '#dc2626') }}
+        >
           {row.entry_type === 'income' ? '+' : '-'} {formatCurrency(v)}
         </Text>
       )
@@ -621,7 +888,12 @@ const CollectionsPage = () => {
       title: 'Mode',
       dataIndex: 'payment_mode',
       key: 'payment_mode',
-      render: (v) => <Tag color="blue">{v}</Tag>
+      render: (v, row) => (
+        <div>
+          <Tag color="blue">{(v || 'cash').replace(/_/g, ' ')}</Tag>
+          {row.receipt_no && <div style={{ fontSize: 10, color: '#64748b' }}>Ref: {row.receipt_no}</div>}
+        </div>
+      )
     },
     {
       title: 'Recorded By',
@@ -631,21 +903,59 @@ const CollectionsPage = () => {
     canWrite ? {
       title: 'Action',
       key: 'action',
-      render: (_, row) => (
-        <Space>
-          <Button 
-            type="text" 
-            icon={<EditOutlined />} 
-            onClick={() => handleEditEntry(row)}
-          />
-          <Button 
-            type="text" 
-            danger 
-            icon={<DeleteOutlined />} 
-            onClick={() => handleDeleteEntry(row)}
-          />
-        </Space>
-      )
+      render: (_, row) => {
+        if (row._source === 'other_income') {
+          return (
+            <Space size={4}>
+              {!row.is_voided && (
+                <Tooltip title="Edit">
+                  <Button type="text" icon={<EditOutlined />} onClick={() => openEditOtherIncome(row._raw)} />
+                </Tooltip>
+              )}
+              <Tooltip title="Audit Trail">
+                <Button type="text" icon={<HistoryOutlined />} onClick={() => { setAuditRecord(row._raw); setAuditModal(true) }} />
+              </Tooltip>
+              {!row.is_voided && (
+                <Tooltip title="Void">
+                  <Button type="text" danger icon={<StopOutlined />} onClick={() => openVoidOtherIncome(row._raw)} />
+                </Tooltip>
+              )}
+            </Space>
+          )
+        }
+        if (row._source === 'district_tx') {
+          return (
+            <Space size={4}>
+              <Tooltip title="Edit">
+                <Button type="text" icon={<EditOutlined />} onClick={() => openEditDistrictTx(row._raw)} />
+              </Tooltip>
+              <Popconfirm
+                title="Delete this District transaction?"
+                onConfirm={() => handleDeleteDistrictTx(row._raw.id)}
+                okText="Delete"
+                okButtonProps={{ danger: true }}
+              >
+                <Button type="text" danger icon={<DeleteOutlined />} />
+              </Popconfirm>
+            </Space>
+          )
+        }
+        return (
+          <Space>
+            <Button
+              type="text"
+              icon={<EditOutlined />}
+              onClick={() => handleEditEntry(row._raw)}
+            />
+            <Button
+              type="text"
+              danger
+              icon={<DeleteOutlined />}
+              onClick={() => handleDeleteEntry(row._raw)}
+            />
+          </Space>
+        )
+      }
     } : {}
   ].filter(c => Object.keys(c).length > 0)
 
@@ -706,9 +1016,9 @@ const CollectionsPage = () => {
             </Col>
           </Row>
 
-          {/* Daily Collection Income Subtotals (Welfare + Loan + Other Income) */}
+          {/* Daily Collection Income Subtotals (Welfare + Loan + Other Income + District TCR) */}
           <Row gutter={[12, 12]} style={{ marginTop: 12 }}>
-            <Col xs={24} sm={8}>
+            <Col xs={24} sm={12} md={6}>
               <Card size="small" style={{ borderColor: '#ddd6fe', background: '#f5f3ff' }}>
                 <Text style={{ fontSize: 12, color: '#6d28d9', fontWeight: 600 }}>Welfare Collections</Text>
                 <div style={{ fontSize: 18, fontWeight: 700, color: '#5b21b6' }}>
@@ -716,7 +1026,7 @@ const CollectionsPage = () => {
                 </div>
               </Card>
             </Col>
-            <Col xs={24} sm={8}>
+            <Col xs={24} sm={12} md={6}>
               <Card size="small" style={{ borderColor: '#a5f3fc', background: '#ecfeff' }}>
                 <Text style={{ fontSize: 12, color: '#0e7490', fontWeight: 600 }}>Loan Collections</Text>
                 <div style={{ fontSize: 18, fontWeight: 700, color: '#155e75' }}>
@@ -724,7 +1034,7 @@ const CollectionsPage = () => {
                 </div>
               </Card>
             </Col>
-            <Col xs={24} sm={8}>
+            <Col xs={24} sm={12} md={6}>
               <Card size="small" style={{ borderColor: '#99f6e4', background: '#f0fdfa' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text style={{ fontSize: 12, color: '#0f766e', fontWeight: 600 }}>Other Income Subtotal</Text>
@@ -732,6 +1042,18 @@ const CollectionsPage = () => {
                 </div>
                 <div style={{ fontSize: 18, fontWeight: 700, color: '#115e59' }}>
                   {formatCurrency(summary.other_income_total || 0)}
+                </div>
+              </Card>
+            </Col>
+            <Col xs={24} sm={12} md={6}>
+              <Card size="small" style={{ borderColor: '#bfdbfe', background: '#eff6ff' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={{ fontSize: 12, color: '#1e40af', fontWeight: 600 }}>District (TCR) Comm. / Exp.</Text>
+                </div>
+                <div style={{ fontSize: 14, fontWeight: 700 }}>
+                  <span style={{ color: '#16a34a' }}>+{formatCurrency(summary.district_income_total || 0)}</span>
+                  {' / '}
+                  <span style={{ color: '#dc2626' }}>-{formatCurrency(summary.district_expense_total || 0)}</span>
                 </div>
               </Card>
             </Col>
@@ -1262,6 +1584,282 @@ const CollectionsPage = () => {
                   ]}
                 />
               </Card>
+
+              {/* ─── SEPARATE SECTION: DISTRICT (TCR) COMMISSION / INCOME & EXPENSES ─── */}
+              <Card
+                title={
+                  <Space>
+                    <ApartmentOutlined style={{ color: '#2563eb' }} />
+                    <span>District (TCR) Commission &amp; Expenses</span>
+                    <Tag color="geekblue">District Welfare Commission · Remittances · Expenses</Tag>
+                  </Space>
+                }
+                style={{ maxWidth: 1000, margin: '24px auto 0', border: '1px solid #bfdbfe' }}
+              >
+                <Form
+                  form={districtTxForm}
+                  layout="vertical"
+                  onFinish={handleDistrictTxSubmit}
+                  initialValues={{ date: dayjs(), payment_mode: 'cash' }}
+                >
+                  <Row gutter={16}>
+                    <Col xs={24} sm={8}>
+                      <Form.Item label="Transaction Type" required>
+                        <Radio.Group
+                          value={districtTxType}
+                          onChange={(e) => setDistrictTxType(e.target.value)}
+                        >
+                          <Radio.Button value="income">Income / Commission</Radio.Button>
+                          <Radio.Button value="expense">Expense</Radio.Button>
+                        </Radio.Group>
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} sm={8}>
+                      <Form.Item label="Date" name="date" rules={[{ required: true, message: 'Select date' }]}>
+                        <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} sm={8}>
+                      <Form.Item label="Payment Mode" name="payment_mode" rules={[{ required: true }]}>
+                        <Select>
+                          <Option value="cash">Cash</Option>
+                          <Option value="bank_transfer">Bank Transfer</Option>
+                          <Option value="upi">UPI</Option>
+                          <Option value="cheque">Cheque</Option>
+                        </Select>
+                      </Form.Item>
+                    </Col>
+
+                    <Col xs={24} sm={12}>
+                      <Form.Item
+                        label={districtTxType === 'income' ? 'Heading / Income Source (From where it comes)' : 'Heading / Expense Destination (To where it goes)'}
+                        name="heading"
+                        rules={[{ required: true, whitespace: true, message: 'Enter heading' }]}
+                      >
+                        <AutoComplete
+                          options={districtHeadingOptions(districtTxType)}
+                          placeholder={districtTxType === 'income' ? 'e.g. District Welfare Commission — TCR' : 'e.g. Remittance to TCR District Office'}
+                          allowClear
+                          filterOption={(inputValue, option) =>
+                            option.value.toUpperCase().includes(inputValue.toUpperCase())
+                          }
+                        />
+                      </Form.Item>
+                    </Col>
+
+                    <Col xs={24} sm={12}>
+                      <Form.Item label="District Scheme (optional)" name="district_scheme">
+                        <Select allowClear placeholder="Link to a district scheme (optional)">
+                          {districtSchemes.map((s) => (
+                            <Option key={s.id} value={s.id}>{s.name} {s.scheme_code ? `(${s.scheme_code})` : ''}</Option>
+                          ))}
+                        </Select>
+                      </Form.Item>
+                    </Col>
+
+                    <Col xs={24} sm={12}>
+                      <Form.Item label={districtTxType === 'income' ? 'Paid By / Party Type' : 'Paid To / Party Type'} required>
+                        <Radio.Group
+                          value={districtPayerType}
+                          onChange={(e) => {
+                            setDistrictPayerType(e.target.value)
+                            districtTxForm.setFieldsValue({ member: undefined, party_name: '' })
+                          }}
+                        >
+                          <Radio value="member">Member</Radio>
+                          <Radio value="non_member">Non-member</Radio>
+                          <Radio value="other">District / Unit</Radio>
+                        </Radio.Group>
+                      </Form.Item>
+                    </Col>
+
+                    {districtPayerType === 'member' ? (
+                      <Col xs={24} sm={12}>
+                        <Form.Item label="Member Name" name="member" rules={[{ required: true, message: 'Select a member' }]}>
+                          <Select
+                            showSearch
+                            loading={membersLoading}
+                            filterOption={false}
+                            onSearch={loadMembersForSelect}
+                            onFocus={() => members.length === 0 && loadMembersForSelect('')}
+                            placeholder="Search member by name or number..."
+                          >
+                            {members.map((m) => (
+                              <Option key={m.id} value={m.id}>{m.full_name} ({m.member_no})</Option>
+                            ))}
+                          </Select>
+                        </Form.Item>
+                      </Col>
+                    ) : (
+                      <Col xs={24} sm={12}>
+                        <Form.Item
+                          label={districtPayerType === 'non_member' ? 'Person Name (Non-member)' : 'Name / Office / Payee (optional)'}
+                          name="party_name"
+                          rules={districtPayerType === 'non_member' ? [{ required: true, whitespace: true, message: 'Enter name' }] : []}
+                        >
+                          <Input placeholder={districtPayerType === 'non_member' ? 'Enter full name...' : 'e.g. TCR District Welfare Committee'} />
+                        </Form.Item>
+                      </Col>
+                    )}
+
+                    <Col xs={24} sm={8}>
+                      <Form.Item
+                        label="Amount (₹)"
+                        name="amount"
+                        rules={[
+                          { required: true, message: 'Enter amount' },
+                          {
+                            validator: (_, val) =>
+                              val && parseFloat(val) > 0
+                                ? Promise.resolve()
+                                : Promise.reject(new Error('Amount must be greater than 0')),
+                          },
+                        ]}
+                      >
+                        <InputNumber min={0.01} step={1} style={{ width: '100%' }} prefix="₹" placeholder="0.00" />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} sm={8}>
+                      <Form.Item label="Receipt / Voucher No (optional)" name="receipt_no">
+                        <Input placeholder="Optional ref no" />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} sm={8}>
+                      <Form.Item label="Remarks (optional)" name="remarks">
+                        <Input placeholder="Additional notes..." />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24}>
+                      <Form.Item label="Description" name="description">
+                        <Input placeholder="Details about the commission / district welfare / expense..." />
+                      </Form.Item>
+                    </Col>
+                  </Row>
+
+                  <Button
+                    type="primary"
+                    htmlType="submit"
+                    icon={<PlusOutlined />}
+                    loading={districtTxSubmitting}
+                    disabled={!canWrite}
+                    style={{
+                      background: districtTxType === 'income' ? '#1e40af' : '#dc2626',
+                      borderColor: districtTxType === 'income' ? '#1e40af' : '#dc2626',
+                    }}
+                  >
+                    {districtTxType === 'income' ? 'Add District Commission / Income' : 'Add District Expense'}
+                  </Button>
+                </Form>
+
+                <Divider style={{ margin: '20px 0 16px' }} />
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 12 }}>
+                  <Space wrap>
+                    <Text strong>District (TCR) Entries for:</Text>
+                    <DatePicker
+                      value={districtTxDate}
+                      onChange={(d) => d && setDistrictTxDate(d)}
+                      format="DD/MM/YYYY"
+                      allowClear={false}
+                    />
+                  </Space>
+                  <Space wrap>
+                    <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '4px 12px', borderRadius: 8 }}>
+                      <Text style={{ color: '#16a34a', fontWeight: 600 }}>Income: {formatCurrency(districtTxTotals.total_income)}</Text>
+                    </div>
+                    <div style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: '4px 12px', borderRadius: 8 }}>
+                      <Text style={{ color: '#dc2626', fontWeight: 600 }}>Expense: {formatCurrency(districtTxTotals.total_expense)}</Text>
+                    </div>
+                  </Space>
+                </div>
+
+                <Table
+                  dataSource={districtTransactions}
+                  rowKey="id"
+                  size="small"
+                  loading={districtTxLoading}
+                  pagination={false}
+                  scroll={{ x: true }}
+                  locale={{ emptyText: 'No District (TCR) entries recorded for this date.' }}
+                  columns={[
+                    {
+                      title: 'Type',
+                      dataIndex: 'transaction_type',
+                      render: (v) => (
+                        <Tag color={v === 'income' ? 'success' : 'error'}>
+                          {v === 'income' ? 'INCOME' : 'EXPENSE'}
+                        </Tag>
+                      ),
+                    },
+                    {
+                      title: 'Heading & Description',
+                      key: 'heading',
+                      render: (_, row) => (
+                        <div>
+                          <Text strong>{row.heading}</Text>
+                          {row.scheme_name && <div><Tag color="blue" style={{ fontSize: 10 }}>{row.scheme_name}</Tag></div>}
+                          {row.description && <div style={{ fontSize: 11, color: '#64748b' }}>{row.description}</div>}
+                        </div>
+                      ),
+                    },
+                    {
+                      title: 'Name / Party',
+                      key: 'party',
+                      render: (_, row) => (
+                        <div>
+                          <Text>{row.party_name || '—'}</Text>
+                          <div>
+                            {row.payer_type === 'member' ? (
+                              <Tag color="blue" style={{ fontSize: 10 }}>Member {row.member_no ? `(${row.member_no})` : ''}</Tag>
+                            ) : row.payer_type === 'non_member' ? (
+                              <Tag color="orange" style={{ fontSize: 10 }}>Non-member</Tag>
+                            ) : (
+                              <Tag color="default" style={{ fontSize: 10 }}>District / Unit</Tag>
+                            )}
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      title: 'Mode / Ref',
+                      key: 'mode',
+                      render: (_, row) => (
+                        <div>
+                          <Tag color="cyan" style={{ textTransform: 'capitalize' }}>{(row.payment_mode || 'cash').replace(/_/g, ' ')}</Tag>
+                          {row.receipt_no && <div style={{ fontSize: 11, color: '#64748b' }}>Ref: {row.receipt_no}</div>}
+                        </div>
+                      ),
+                    },
+                    {
+                      title: 'Amount',
+                      dataIndex: 'amount',
+                      align: 'right',
+                      render: (v, row) => (
+                        <Text strong style={{ color: row.transaction_type === 'income' ? '#16a34a' : '#dc2626' }}>
+                          {row.transaction_type === 'income' ? '+' : '-'} {formatCurrency(v)}
+                        </Text>
+                      ),
+                    },
+                    canWrite ? {
+                      title: 'Action',
+                      key: 'action',
+                      render: (_, row) => (
+                        <Space size={4}>
+                          <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEditDistrictTx(row)} />
+                          <Popconfirm
+                            title="Delete this District entry?"
+                            onConfirm={() => handleDeleteDistrictTx(row.id)}
+                            okText="Delete"
+                            okButtonProps={{ danger: true }}
+                          >
+                            <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+                          </Popconfirm>
+                        </Space>
+                      ),
+                    } : {},
+                  ].filter(c => Object.keys(c).length > 0)}
+                />
+              </Card>
             </div>
           )
         },
@@ -1294,6 +1892,24 @@ const CollectionsPage = () => {
                     {period === 'yearly' && (
                       <DatePicker picker="year" value={filterMonth} onChange={(y) => y && setFilterMonth(y)} format="YYYY" allowClear={false} />
                     )}
+                    <Select value={historySourceFilter} onChange={setHistorySourceFilter} style={{ width: 170 }}>
+                      <Option value="all">All Sources</Option>
+                      <Option value="daily_entry">Regular Collections</Option>
+                      <Option value="other_income">Other Income</Option>
+                      <Option value="district_tx">District (TCR)</Option>
+                    </Select>
+                    <Select value={historyPayerFilter} onChange={setHistoryPayerFilter} style={{ width: 160 }}>
+                      <Option value="all">All Payers</Option>
+                      <Option value="member">Members Only</Option>
+                      <Option value="non_member">Non-Members Only</Option>
+                    </Select>
+                    <Input.Search
+                      placeholder="Search name, non-member, desc..."
+                      allowClear
+                      value={historySearch}
+                      onChange={(e) => setHistorySearch(e.target.value)}
+                      style={{ width: 220 }}
+                    />
                     <Button type="primary" icon={<SearchOutlined />} onClick={loadEntries}>
                       Search
                     </Button>
@@ -1301,9 +1917,9 @@ const CollectionsPage = () => {
                 </Card>
 
                 <Table
-                  dataSource={entries}
+                  dataSource={unifiedHistory}
                   columns={columns}
-                  rowKey="id"
+                  rowKey="_rowKey"
                   loading={loading}
                   pagination={{ pageSize: 20 }}
                   scroll={{ x: true }}
@@ -1615,6 +2231,131 @@ const CollectionsPage = () => {
             )}
           </div>
         )}
+      </Modal>
+
+      {/* Edit District (TCR) Transaction Modal */}
+      <Modal
+        title="Edit District (TCR) Commission / Expense"
+        open={editDistrictTxModal}
+        onCancel={() => { setEditDistrictTxModal(false); setEditingDistrictTx(null) }}
+        onOk={handleUpdateDistrictTx}
+        confirmLoading={districtTxSubmitting}
+        okText="Save Changes"
+        width={620}
+      >
+        <Form form={editDistrictTxForm} layout="vertical">
+          <Row gutter={16}>
+            <Col xs={12}>
+              <Form.Item label="Transaction Type" required>
+                <Radio.Group value={editDistrictTxType} onChange={(e) => setEditDistrictTxType(e.target.value)}>
+                  <Radio.Button value="income">Income / Comm.</Radio.Button>
+                  <Radio.Button value="expense">Expense</Radio.Button>
+                </Radio.Group>
+              </Form.Item>
+            </Col>
+            <Col xs={12}>
+              <Form.Item label="Date" name="date" rules={[{ required: true }]}>
+                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+              </Form.Item>
+            </Col>
+            <Col xs={24}>
+              <Form.Item
+                label={editDistrictTxType === 'income' ? 'Heading / Income Source' : 'Heading / Expense Destination'}
+                name="heading"
+                rules={[{ required: true, whitespace: true }]}
+              >
+                <AutoComplete options={districtHeadingOptions(editDistrictTxType)} />
+              </Form.Item>
+            </Col>
+            <Col xs={24}>
+              <Form.Item label="Party Type" required>
+                <Radio.Group
+                  value={editDistrictPayerType}
+                  onChange={(e) => {
+                    setEditDistrictPayerType(e.target.value)
+                    editDistrictTxForm.setFieldsValue({ member: undefined, party_name: '' })
+                  }}
+                >
+                  <Radio value="member">Member</Radio>
+                  <Radio value="non_member">Non-member</Radio>
+                  <Radio value="other">District / Unit</Radio>
+                </Radio.Group>
+              </Form.Item>
+            </Col>
+            {editDistrictPayerType === 'member' ? (
+              <Col xs={12}>
+                <Form.Item label="Member" name="member" rules={[{ required: true, message: 'Select member' }]}>
+                  <Select
+                    showSearch
+                    loading={membersLoading}
+                    filterOption={false}
+                    onSearch={loadMembersForSelect}
+                    onFocus={() => members.length === 0 && loadMembersForSelect('')}
+                  >
+                    {members.map((m) => (
+                      <Option key={m.id} value={m.id}>{m.full_name} ({m.member_no})</Option>
+                    ))}
+                  </Select>
+                </Form.Item>
+              </Col>
+            ) : (
+              <Col xs={12}>
+                <Form.Item
+                  label={editDistrictPayerType === 'non_member' ? 'Person Name' : 'Name / Office'}
+                  name="party_name"
+                  rules={editDistrictPayerType === 'non_member' ? [{ required: true, whitespace: true }] : []}
+                >
+                  <Input />
+                </Form.Item>
+              </Col>
+            )}
+            <Col xs={12}>
+              <Form.Item label="District Scheme" name="district_scheme">
+                <Select allowClear>
+                  {districtSchemes.map((s) => (
+                    <Option key={s.id} value={s.id}>{s.name}</Option>
+                  ))}
+                </Select>
+              </Form.Item>
+            </Col>
+            <Col xs={12}>
+              <Form.Item
+                label="Amount (₹)"
+                name="amount"
+                rules={[
+                  { required: true },
+                  {
+                    validator: (_, val) =>
+                      val && parseFloat(val) > 0
+                        ? Promise.resolve()
+                        : Promise.reject(new Error('Amount must be > 0')),
+                  },
+                ]}
+              >
+                <InputNumber min={0.01} step={1} style={{ width: '100%' }} prefix="₹" />
+              </Form.Item>
+            </Col>
+            <Col xs={12}>
+              <Form.Item label="Payment Mode" name="payment_mode" rules={[{ required: true }]}>
+                <Select>
+                  <Option value="cash">Cash</Option>
+                  <Option value="bank_transfer">Bank Transfer</Option>
+                  <Option value="upi">UPI</Option>
+                  <Option value="cheque">Cheque</Option>
+                </Select>
+              </Form.Item>
+            </Col>
+            <Col xs={12}>
+              <Form.Item label="Receipt No" name="receipt_no"><Input /></Form.Item>
+            </Col>
+            <Col xs={12}>
+              <Form.Item label="Remarks" name="remarks"><Input /></Form.Item>
+            </Col>
+            <Col xs={24}>
+              <Form.Item label="Description" name="description"><TextArea rows={2} /></Form.Item>
+            </Col>
+          </Row>
+        </Form>
       </Modal>
     </div>
   )
